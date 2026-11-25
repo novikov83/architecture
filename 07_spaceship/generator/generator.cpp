@@ -7,26 +7,28 @@ Generator::Generator(std::filesystem::path output_directory)
     : _output_directory(std::move(output_directory))
 {
     std::filesystem::create_directories(_output_directory);
-    const auto file_path = _output_directory / "generated.hpp";
+    auto file_path = _output_directory / "generated.hpp";
     _main_output.open(file_path, std::ios::app);
     if (!_main_output.is_open()) {
         throw std::runtime_error("Cannot create file '" + file_path.string() + "'");
     }
+
+    file_path = _output_directory / "register.hpp";
+    _register_output.open(file_path);
+    if (!_register_output.is_open()) {
+        throw std::runtime_error("Cannot create file '" + file_path.string() + "'");
+    }
+}
+
+void Generator::generate_head()
+{
+    _register_output << "void RegisterAdapters(IoC& ioc)\n";
+    _register_output << "{\n";
 }
 
 void Generator::generate(const ClassInfo& class_info)
 {
-    // Проверка перед генерацией (подходящий ли это класс?)
-    // Пропускаем классы с методами не set/get
-    for (const auto& method : class_info._methods) {
-        if (method._name.substr(0, 3) != "set" && method._name.substr(0, 3) != "get") {
-            return;
-        }
-    }
-
-    // Генерация
     const std::string adapter_name = class_info._name + "Adapter";
-
     const auto file_path = _output_directory / (adapter_name + ".hpp");
 
     _main_output << "#include \"" << file_path.string() << "\"\n";
@@ -38,7 +40,6 @@ void Generator::generate(const ClassInfo& class_info)
 
     output << "#pragma once\n\n";
 
-    // output << "#include <utility>\n";
     output << "#include <ioc.hpp>\n";
     output << "#include \""
            << class_info._header_path
@@ -58,7 +59,26 @@ void Generator::generate(const ClassInfo& class_info)
 
     output << "};\n";
 
+    generate_adaptername(output, class_info._name);
+
     generate_namespace_close(output, class_info._namespace);
+
+    // Генерация регистраторов для адаптеров
+    _register_output << "    ioc.resolve<std::shared_ptr<ICommand>>(\n";
+    _register_output << "        \"IoC.Register\",\n";
+    _register_output << "        AdapterKey<" << class_info._name << ">(),\n";
+    _register_output << "        [](IoC& ioc, const Arg& arg) -> std::any\n";
+    _register_output << "        {\n";
+    _register_output << "            auto* obj = std::any_cast<UniversalItem*>(arg[0]);\n";
+    _register_output << "\n";
+    _register_output << "            return std::shared_ptr<" << class_info._name << ">(std::make_shared<" << adapter_name << ">(ioc, *obj));\n";
+    _register_output << "        }\n";
+    _register_output << "    )->Execute();\n\n";
+}
+
+void Generator::generate_tail()
+{
+    _register_output << "}\n";
 }
 
 // PRIVATE:
@@ -86,19 +106,14 @@ void Generator::generate_method(std::ostream& output, const MethodInfo& method) 
         // аргумент метода должен быть один
         throw(std::runtime_error("Max argument may be 1"));
     }
-    bool is_set = method._name.substr(0, 3) == "set" ? true : false;
-    bool is_get = method._name.substr(0, 3) == "get" ? true : false;
-    std::string prefix = method._name.substr(0, 3);
 
-    std::string property_name = method._name.substr(3);
+    bool return_value = method._return_type != "void" ? true : false;
 
     output << "    " << method._return_type << " " << method._name << "(";
 
     std::string argument_name;
     if (method._argument.size() > 0) {
-        argument_name = method._argument[0]._name.empty() ? "new" + property_name : method._argument[0]._name;
-        // llvm::outs() << "Arg name: " << method._argument[0]._name << "\n";
-        // llvm::outs() << "argument_name: " << argument_name << "\n";
+        argument_name = method._argument[0]._name.empty() ? "arg1" : method._argument[0]._name;
         output << method._argument[0]._type << " " << argument_name;
     }
 
@@ -125,29 +140,40 @@ void Generator::generate_method(std::ostream& output, const MethodInfo& method) 
     }
 
     output << " {\n";
-
     output << "        ";
 
-    if (method._return_type != "void") {
+    if (return_value) {
         output << "return ";
     }
 
-    // output << "_obj." << prefix << "Property";
-    output << "_ioc.resolve";// << method._return_type << ">(\"UniversalItem." << prefix <<;
-    if (is_get) {
+    output << "_ioc.resolve";
+    if (return_value) {
         output << "<" << method._return_type << ">";
     }
     else {
-        output << "<" << "std::shared_ptr<ICommand>" << ">";
+        output << "<std::shared_ptr<ICommand>>";
     }
-    output << "(\"UniversalItem." << prefix << property_name << "\"";
+    output << "(\"UniversalItem." << method._name << "\"";
     output << ", &_obj";
-    if (is_set) {
-        output << ", " << argument_name << ")->Execute();\n";
+    if (!argument_name.empty()) {
+        output << ", " << argument_name;
+    }
+    if (return_value) {
+        output << ");\n";
     }
     else {
-        output << ");\n";
+        output << ")->Execute();\n";
     }
 
     output << "    }\n\n";
+}
+
+void Generator::generate_adaptername(std::ostream& output, const std::string& class_name) const
+{
+    output << "\n";
+    output << "template<>\n";
+    output << "struct AdapterName<" << class_name << ">\n";
+    output << "{\n";
+    output << "    static constexpr const char* value = \"Adapter." << class_name << "\";\n";
+    output << "};\n\n";
 }

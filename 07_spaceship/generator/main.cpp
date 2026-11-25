@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 // Опции командной строки
 static llvm::cl::OptionCategory GeneratorCategory(
@@ -27,8 +28,12 @@ static llvm::cl::opt<std::string> OutputDirectory(
 );
 
 
-class GeneratorConsumer: public clang::ASTConsumer {
+class GeneratorConsumer: public clang::ASTConsumer
+{
+    std::vector<ClassInfo>& _all_classes;
+
 public:
+    GeneratorConsumer(std::vector<ClassInfo>& all_classes): _all_classes(all_classes) {}
 
     // Вызывается когда AST готов
     void HandleTranslationUnit(clang::ASTContext& context) override {
@@ -37,26 +42,33 @@ public:
         // запуск обхода AST
         analyzer.TraverseDecl(context.getTranslationUnitDecl());
 
-        Generator generator(OutputDirectory.getValue());
-
-        for (const auto& class_info : analyzer.get_classes()) {
-            llvm::outs()
-                << "Generating adapter for: "
-                << class_info._qualified_name
-                << "\n";
-
-            generator.generate(class_info);
-        }
+        const auto& classes = analyzer.get_classes();
+        _all_classes.insert(_all_classes.end(), classes.begin(), classes.end());
     }
 };
 
 
 // clang вызывает мой CreateASTConsumer() для каждого файла
-class GeneratorAction: public clang::ASTFrontendAction {
+class GeneratorAction: public clang::ASTFrontendAction
+{
+    std::vector<ClassInfo>& _all_classes;
 public:
-    std::unique_ptr<clang::ASTConsumer>
-    CreateASTConsumer(clang::CompilerInstance&, llvm::StringRef) override {
-        return std::make_unique<GeneratorConsumer>();
+    GeneratorAction(std::vector<ClassInfo>& all_classes): _all_classes(all_classes) {}
+
+    std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(clang::CompilerInstance&, llvm::StringRef) override {
+        return std::make_unique<GeneratorConsumer>(_all_classes);
+    }
+};
+
+// Фабрика по созданию моего GeneratorAction
+class GeneratorActionFactory: public clang::tooling::FrontendActionFactory {
+    std::vector<ClassInfo>& _all_classes;
+
+public:
+    explicit GeneratorActionFactory(std::vector<ClassInfo>& all_classes): _all_classes(all_classes) {}
+
+    std::unique_ptr<clang::FrontendAction> create() override {
+        return std::make_unique<GeneratorAction>(_all_classes);
     }
 };
 
@@ -79,15 +91,39 @@ int main(int argc, const char** argv)
 
     auto& options = parser_result.get();
 
-    // создание tool который и будет выполнять всю работу
+    // Создание tool который и будет выполнять всю работу
     clang::tooling::ClangTool tool(
         options.getCompilations(),
         options.getSourcePathList()
     );
 
-    // фабрика по созданию моего GeneratorAction
-    auto factory = clang::tooling::newFrontendActionFactory<GeneratorAction>();
+    // Все найденные классы из всех файлов
+    std::vector<ClassInfo> all_classes;
+    // Собственная фабрика
+    GeneratorActionFactory factory(all_classes);
 
-    // проход по всем файлам и вызов моего GeneratorAction
-    return tool.run(factory.get());
+    // Проход по всем файлам и вызов моего GeneratorAction
+    int result = tool.run(&factory);
+
+    if (result != 0) {
+        return result;
+    }
+
+    // Генерация выполняется только после анализа всех файлов
+    Generator generator(OutputDirectory.getValue());
+
+    generator.generate_head();
+
+    for (const auto& class_info : all_classes) {
+        llvm::outs()
+            << "Generating adapter for: "
+            << class_info._qualified_name
+            << "\n";
+
+        generator.generate(class_info);
+    }
+
+    generator.generate_tail();
+
+    return 0;
 }

@@ -32,9 +32,29 @@ message(STATUS "CURRENT_BINARY_DIR: ${CMAKE_CURRENT_BINARY_DIR}")
 message(STATUS "BINARY_DIR: ${CMAKE_BINARY_DIR}")
 message(STATUS "GENERATED_DIR: ${GENERATED_DIR}")
 
-target_include_directories(test_adapter PRIVATE
-    "${GENERATED_DIR}"
-)
-
+target_include_directories(test_adapter PRIVATE "${GENERATED_DIR}")
 add_dependencies(test_adapter generate-adapters)
 
+# Тесты генератора
+find_package(LLVM REQUIRED CONFIG)
+find_package(Clang REQUIRED CONFIG)
+message(STATUS "LLVM version: ${LLVM_PACKAGE_VERSION}")
+message(STATUS "LLVM include dirs: ${LLVM_INCLUDE_DIRS}")
+message(STATUS "Clang include dirs: ${CLANG_INCLUDE_DIRS}")
+add_executable(test_ast_analyzer test_ast_analyzer.cpp ../generator/ast_analyzer.cpp)
+target_include_directories(test_ast_analyzer PRIVATE ../generator ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
+target_compile_definitions(test_ast_analyzer PRIVATE ${LLVM_DEFINITIONS})
+
+target_link_libraries(test_ast_analyzer PRIVATE
+    GTest::gtest_main
+    clangTooling
+    # clangFrontend
+    # clangAST
+    # clangBasic
+)
+gtest_discover_tests(test_ast_analyzer)
+
+add_executable(test_generator test_generator.cpp ../generator/generator.cpp)
+target_include_directories(test_generator PRIVATE ../generator)
+target_link_libraries(test_generator PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_generator)
