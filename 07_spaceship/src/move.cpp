@@ -35,3 +35,16 @@ void MoveCommand::Execute()
     }
     _obj.setLocation(_obj.getLocation() + v);
 };
+
+// MoveCommand2
+MoveCommand2::MoveCommand2(std::shared_ptr<IMoving> obj): _obj{obj}
+{};
+
+void MoveCommand2::Execute()
+{
+    Vector v = _obj->getVelocity();
+    if (v.getDx() == 0 && v.getDy() == 0) {
+        throw(std::logic_error(""));
+    }
+    _obj->setLocation(_obj->getLocation() + v);
+};

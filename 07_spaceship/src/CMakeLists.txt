@@ -13,6 +13,11 @@ add_library(spaceship SHARED
     macro.hpp
     velocity.cpp velocity.hpp
     ioc.hpp
+    adapter.hpp
 )
 
 target_compile_features(spaceship PUBLIC cxx_std_20)
+
+# Подключение сгенерированного кода
+target_include_directories(spaceship PRIVATE "${GENERATED_DIR}")
+add_dependencies(spaceship generate-adapters)
