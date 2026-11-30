@@ -1,0 +1,160 @@
+#pragma once
+
+#include <memory>
+#include <queue>
+#include <mutex>
+#include <condition_variable>
+#include <functional>
+
+#include "command.hpp"
+#include "handler.hpp"
+
+// потокобезопасная очередь комманд
+// SPSC - Single Producer Single Consumer
+class ThreadSafeQueue
+{
+    std::queue<std::unique_ptr<ICommand>>   _queue;
+    std::mutex                              _mutex;
+    std::condition_variable                 _cv;
+    std::atomic_bool                        _stopped{false};
+
+public:
+    // добавление команды в очередь
+    void Push(std::unique_ptr<ICommand> command)
+    {
+        {
+            std::unique_lock lock(_mutex);
+            _queue.push(std::move(command));
+        }
+        _cv.notify_one();
+    };
+
+    // доставание команды из очереди
+    // блокируется если очередь пустая
+    std::unique_ptr<ICommand> Pop()
+    {
+        std::unique_lock lock(_mutex);
+
+        if (_queue.empty()) {
+            _cv.wait(lock, [this] {
+                return (!_queue.empty() || _stopped);
+            });
+            if (_queue.empty()) {
+                return nullptr;
+            }
+        }
+        auto command = std::move(_queue.front());
+        _queue.pop();
+
+        return command;
+    }
+    // неблокирующая версия с таймаутом
+    template <typename Rep, typename Period>
+    std::unique_ptr<ICommand> TryPop(std::chrono::duration<Rep, Period> timeout)
+    {
+        std::unique_lock lock(_mutex);
+        if (_queue.empty()) {
+            bool got = _cv.wait(lock, timeout, [this] {
+                return (!_queue.empty() || _stopped);
+            });
+            if (_queue.empty()) {
+                return nullptr;
+            }
+        }
+
+        auto command = std::move(_queue.front());
+        _queue.pop();
+        return command;
+    }
+
+    // остановка очереди
+    void Stop()
+    {
+        {
+            std::unique_lock lock(_mutex);
+            _stopped = true;
+        }
+        _cv.notify_all();
+    }
+
+    // количество сообщений в очереди
+    size_t Size()
+    {
+        std::unique_lock lock(_mutex);
+        return _queue.size();
+    }
+
+    size_t Empty()
+    {
+        std::unique_lock lock(_mutex);
+        return _queue.empty();
+    }
+};
+
+// обработчик команд из очереди
+class CommandHandler
+{
+    ThreadSafeQueue&    _queue;
+    ExceptionHandler    _exception_handler;
+    std::atomic_bool    _stopped{false};
+
+public:
+    CommandHandler(ThreadSafeQueue& queue): _queue(queue) {}
+
+    // добавление обработчика для сочетания "тип команды" + "тип исключения"
+    template<typename COMMAND, typename EXCEPTION, typename NEW_COMMAND>
+    void AddException() {
+        _exception_handler.Add<COMMAND, EXCEPTION, NEW_COMMAND>();
+    }
+
+    void Stop() {
+        _stopped = true;
+        // чтобы выйти из Pop() если очередь пуста
+        _queue.Push(std::make_unique<EmptyCommand>());
+    }
+
+    void HardStop() {
+        _stopped = true;
+        // чтобы выйти из Pop() если очередь пуста
+        _queue.Push(std::make_unique<EmptyCommand>());
+    }
+    void SoftStop() {
+        _queue.Push(std::make_unique<SetTrueCommand<std::atomic_bool>>(_stopped));
+    }
+
+    void Worker() {
+        while (!_stopped) {
+            std::unique_ptr<ICommand> command;
+
+            command = _queue.Pop();
+
+            try {
+                command->Execute();
+            }
+            catch (const IException& ex) {
+                auto new_command = _exception_handler.Handle(std::move(command), ex);
+                if (new_command) {
+                    _queue.Push(std::move(new_command));
+                }
+            }
+        }
+    };
+};
+
+class HardStopCommand: public ICommand {
+    CommandHandler& _handler;
+public:
+    HardStopCommand(CommandHandler& handler): _handler(handler) {}
+    void Execute() override {
+        _handler.Stop();
+    }
+};
+
+class SoftStopCommand: public ICommand {
+    CommandHandler& _handler;
+public:
+    SoftStopCommand(CommandHandler& handler): _handler(handler) {}
+    void Execute() override {
+        _handler.Stop();
+    }
+};
