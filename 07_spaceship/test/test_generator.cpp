@@ -52,7 +52,7 @@ TEST_F(GeneratorTest, GeneratesRegisterHeader)
     }
 
     const std::string content = read_file("register.hpp");
-    const std::string expect = R"(void RegisterAdapters(IoC& ioc)
+    const std::string expect = R"(inline void RegisterAdapters(IoC& ioc)
 {
 }
 )";

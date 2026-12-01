@@ -22,7 +22,7 @@ Generator::Generator(std::filesystem::path output_directory)
 
 void Generator::generate_head()
 {
-    _register_output << "void RegisterAdapters(IoC& ioc)\n";
+    _register_output << "inline void RegisterAdapters(IoC& ioc)\n";
     _register_output << "{\n";
 }
 
