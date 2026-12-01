@@ -3,6 +3,7 @@
 #include <typeindex>
 #include <memory>
 #include <thread>
+#include <functional>
 
 #include "exception.hpp"
 // #include "common.hpp"
