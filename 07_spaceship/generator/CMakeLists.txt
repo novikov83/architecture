@@ -89,18 +89,21 @@ endforeach()
 # set(GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated" PARENT_SCOPE)
 set(GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(GENERATED_DIR "${GENERATED_DIR}" PARENT_SCOPE)
-add_custom_target(generate-adapters ALL
+# Stamp-файл внутри generated/: если каталог удалят вручную,
+# stamp исчезнет и генерация выполнится снова.
+# Пишется последним, поэтому упавшая генерация повторится на следующей сборке.
+set(GENERATED_STAMP "${GENERATED_DIR}/.generated.stamp")
+
+# Генерация выполняется только когда изменились заголовки интерфейсов
+# или сам генератор (а не на каждой сборке, как было с add_custom_target ALL).
+add_custom_command(
+    OUTPUT "${GENERATED_STAMP}"
+
     # Удаление старых файлов
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${GENERATED_DIR}"
 
     # Создание директории для генерации файлов
     COMMAND ${CMAKE_COMMAND} -E make_directory ${GENERATED_DIR}
-
-
-    # COMMAND $<TARGET_FILE:generator>
-    # -p "${CMAKE_BINARY_DIR}"
-    # ${INTERFACE_HEADERS}
-    # --output-dir=${GENERATED_DIR}
 
     COMMAND $<TARGET_FILE:generator>
         -p "${CMAKE_BINARY_DIR}"
@@ -112,6 +115,8 @@ add_custom_target(generate-adapters ALL
         ${CLANG_PLATFORM_ARGS}
         -I${INTERFACES_DIR}
 
+    COMMAND ${CMAKE_COMMAND} -E touch "${GENERATED_STAMP}"
+
     DEPENDS generator ${INTERFACE_HEADERS}
 
     COMMENT "Scanning interfaces and generating adapters"
@@ -119,3 +124,5 @@ add_custom_target(generate-adapters ALL
     COMMAND_EXPAND_LISTS
     VERBATIM
 )
+
+add_custom_target(generate-adapters DEPENDS "${GENERATED_STAMP}")
