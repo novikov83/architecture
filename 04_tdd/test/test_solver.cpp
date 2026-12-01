@@ -61,7 +61,7 @@ TEST_F(SolverTest, SmallOneRoot)
         s.solve(0.0001, 0.0002, 0.0001),
         AllOf (
             SizeIs(1),
-            Contains(DoubleNear(-0.00000001, 1e-9))
+            Contains(DoubleNear(-1.0, 1e-9))
         )
     );
 }
@@ -73,8 +73,21 @@ TEST_F(SolverTest, SmallTwoRoot)
         s.solve(0.0001, 0.0, -0.0001),
         AllOf (
             SizeIs(2),
-            Contains(DoubleNear( 0.00000001, 1e-9)),
-            Contains(DoubleNear(-0.00000001, 1e-9))
+            Contains(DoubleNear( 1.0, 1e-9)),
+            Contains(DoubleNear(-1.0, 1e-9))
+        )
+    );
+}
+
+TEST_F(SolverTest, TwoRootsNonUnitA)
+{
+    // проверка формулы корней при a != 1: 2x^2 - 5x + 2 = 0 -> {2, 0.5}
+    EXPECT_THAT(
+        s.solve(2.0, -5.0, 2.0),
+        AllOf (
+            SizeIs(2),
+            Contains(DoubleNear(2.0, 1e-9)),
+            Contains(DoubleNear(0.5, 1e-9))
         )
     );
 }
