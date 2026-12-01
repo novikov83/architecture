@@ -57,7 +57,7 @@ public:
     }
 
     // непосредтвенно обработчик исключения
-    std::unique_ptr<ICommand> Handle(std::unique_ptr<ICommand> command, const IException& exception) {
+    std::unique_ptr<ICommand> Handle(std::unique_ptr<ICommand> command, const std::exception& exception) {
         if (!command) {
             return nullptr;
         }
@@ -137,7 +137,7 @@ private:
             try {
                 command->Execute();
             }
-            catch (const IException& ex) {
+            catch (const std::exception& ex) {
                 auto new_command = _exception_handler.Handle(std::move(command), ex);
                 if (new_command) {
                     _queue.push(std::move(new_command));

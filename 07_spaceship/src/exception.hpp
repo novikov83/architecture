@@ -1,16 +1,19 @@
 #pragma once
 
+#include <exception>
 #include <string>
 
 // интерфейс для исключения
-class IException {
+// наследуется от std::exception, чтобы очередь команд перехватывала
+// исключения проекта и стандартной библиотеки одним базовым типом
+class IException : public std::exception {
     std::string _str;
 public:
     IException(const std::string& str): _str(str) {};
-    virtual std::string what() {
-        return _str;
+    const char* what() const noexcept override {
+        return _str.c_str();
     };
-    virtual ~IException() = default;
+    ~IException() override = default;
 };
 
 // пример исключения
