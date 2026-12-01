@@ -25,6 +25,16 @@ TEST_F(ChangeVelocityTest, ChangeVelocityOk)
     EXPECT_NO_THROW(command.Execute());
     EXPECT_EQ(spaceship.getProperty<Vector>("Velocity"), Vector(-10, 10));
 }
+TEST_F(ChangeVelocityTest, ChangeVelocityNonSymmetricOk)
+{
+    // несимметричный вектор скорости (10, 20) при повороте на 90 градусов
+    // должен стать (-20, 10): проверяет, что в матрице поворота
+    // используется dx, а не повторно dy
+    spaceship.setProperty<Vector>("Velocity", {10, 20});
+    spaceship.setProperty<int>("AngleDirection", 90);
+    EXPECT_NO_THROW(command.Execute());
+    EXPECT_EQ(spaceship.getProperty<Vector>("Velocity"), Vector(-20, 10));
+}
 TEST_F(ChangeVelocityTest, ChangeVelocityErr)
 {
     // проверка изменения вектора скорости, когда не объект движется
