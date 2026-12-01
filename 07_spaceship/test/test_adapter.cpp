@@ -47,20 +47,20 @@ protected:
 };
 TEST_F(MoveWithGeneratedAndIoCTest, MoveObject)
 {
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.getVelocity", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.getVelocity expects (UniversalObject*)");}
+    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getVelocity", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getVelocity expects (UniversalObject*)");}
         UniversalItem* obj = std::any_cast<UniversalItem*>(arg[0]);
         return obj->getProperty<Vector>("Velocity");
     })->Execute();
 
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.getLocation", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.getLocation expects (UniversalObject*)");}
+    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getLocation", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getLocation expects (UniversalObject*)");}
         UniversalItem* obj = std::any_cast<UniversalItem*>(arg[0]);
         return obj->getProperty<Point>("Location");
     })->Execute();
 
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.setLocation", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.setLocation expects (UniversalItem*, Point)");}
+    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.setLocation", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.IMoving.setLocation expects (UniversalItem*, Point)");}
         return std::shared_ptr<ICommand>(std::make_shared<SetPropertyCommand<Point>>(
             std::any_cast<UniversalItem*>(arg[0]),
             "Location",
@@ -97,20 +97,20 @@ TEST_F(MoveWithGeneratedAdapterTest, GeneratedAdapter)
 {
     SpaceShip       spaceship;
 
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.getVelocity", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.getVelocity expects (UniversalObject*)");}
+    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getVelocity", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getVelocity expects (UniversalObject*)");}
         UniversalItem* obj = std::any_cast<UniversalItem*>(arg[0]);
         return obj->getProperty<Vector>("Velocity");
     })->Execute();
 
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.getLocation", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.getLocation expects (UniversalItem*)");}
+    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getLocation", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getLocation expects (UniversalItem*)");}
         UniversalItem* obj = std::any_cast<UniversalItem*>(arg[0]);
         return obj->getProperty<Point>("Location");
     })->Execute();
 
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.setLocation", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.setLocation expects (UniversalItem*, Point)");}
+    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.setLocation", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.IMoving.setLocation expects (UniversalItem*, Point)");}
         return std::shared_ptr<ICommand>(std::make_shared<SetPropertyCommand<Point>>(
             std::any_cast<UniversalItem*>(arg[0]),
             "Location",
@@ -148,14 +148,14 @@ TEST_F(MoveWithGeneratedAdapterTest, GeneratedSpecAdapter)
 {
     SpaceShip       spaceship;
 
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.getValue", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.getValue expects (UniversalItem*)");}
+    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IClass.getValue", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IClass.getValue expects (UniversalItem*)");}
         UniversalItem* obj = std::any_cast<UniversalItem*>(arg[0]);
         return obj->getProperty<int>("Value");
     })->Execute();
 
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.setValue", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.setValue expects (UniversalItem*, int)");}
+    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IClass.setValue", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.IClass.setValue expects (UniversalItem*, int)");}
         return std::shared_ptr<ICommand>(std::make_shared<SetPropertyCommand<int>>(
             std::any_cast<UniversalItem*>(arg[0]),
             "Value",
@@ -163,8 +163,8 @@ TEST_F(MoveWithGeneratedAdapterTest, GeneratedSpecAdapter)
         ));
     })->Execute();
 
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.finish", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.finish expects (UniversalItem*)");}
+    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IClass.finish", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IClass.finish expects (UniversalItem*)");}
         return std::shared_ptr<ICommand>(std::make_shared<FinishCommand>(
             std::any_cast<UniversalItem*>(arg[0])
         ));

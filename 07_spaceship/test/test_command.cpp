@@ -5,6 +5,8 @@
 #include <queue>
 #include <thread>
 #include <chrono>
+#include <atomic>
+#include <stdexcept>
 
 #include <command.hpp>
 #include <exception.hpp>
@@ -63,6 +65,28 @@ class MockSendCommand : public ICommand
 public:
     MOCK_METHOD(void, Execute, ());
 };
+
+// команда, которая бросает стандартное исключение (не IException)
+class ThrowStdExceptionCommand : public ICommand
+{
+public:
+    void Execute() override {
+        throw std::out_of_range("std exception");
+    };
+};
+
+// команда-обработчик: считает, сколько раз её поставили в очередь
+class CountingHandlerCommand : public ICommand
+{
+public:
+    static std::atomic<int> executed;
+
+    explicit CountingHandlerCommand(std::unique_ptr<ICommand>) {};
+    void Execute() override {
+        ++executed;
+    };
+};
+std::atomic<int> CountingHandlerCommand::executed{0};
 
 // 5. Реализовать обработчик исключения, который ставит Команду, пишущую в лог, в очередь Команд.
 TEST_F(CommandQueueTest, Test5)
@@ -137,6 +161,23 @@ TEST_F(CommandQueueTest, RepeatException)
         .WillRepeatedly(testing::Throw(SendException{""}));
 
     _queue.Push(std::move(command));
+}
+
+TEST_F(CommandQueueTest, StdExceptionCaught)
+{
+    // команда бросает std::out_of_range, а не IException:
+    // очередь должна перехватить его через самую базовую ветку
+    // (std::exception) и применить зарегистрированный обработчик
+    CountingHandlerCommand::executed = 0;
+    _queue.AddException<ThrowStdExceptionCommand, std::out_of_range, CountingHandlerCommand>();
+
+    _queue.Push(std::make_unique<ThrowStdExceptionCommand>());
+
+    // ждём, пока поток очереди обработает исключение
+    for (int i = 0; i < 100 && CountingHandlerCommand::executed == 0; ++i) {
+        std::this_thread::sleep_for(1ms);
+    }
+    EXPECT_EQ(CountingHandlerCommand::executed.load(), 1);
 }
 
 // !!! такое пока не получилось реализовать

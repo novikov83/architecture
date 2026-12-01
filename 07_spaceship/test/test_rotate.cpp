@@ -50,6 +50,17 @@ TEST_F(RotateTest, Rotate360Object)
     // !!! ошибка округления. должно быть (10, 10)
     EXPECT_EQ(spaceship.getProperty<Vector>("Direction"), Vector(10, 9));
 }
+TEST_F(RotateTest, Rotate90NonSymmetricObject)
+{
+    // Несимметричный вектор (10, 0) при повороте на 90 градусов
+    // должен стать (0, 10): проверяет, что в матрице поворота
+    // используется dx, а не повторно dy
+
+    spaceship.setProperty<Vector>("Direction", {10, 0});
+    spaceship.setProperty<int>("AngleDirection", 90);
+    rotate.Execute();
+    EXPECT_EQ(spaceship.getProperty<Vector>("Direction"), Vector(0, 10));
+}
 TEST_F(RotateTest, Rotate405Object)
 {
     // Для объекта, движущегося по вектору (10, 10) 

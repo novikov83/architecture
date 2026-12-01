@@ -22,13 +22,18 @@ Generator::Generator(std::filesystem::path output_directory)
 
 void Generator::generate_head()
 {
-    _register_output << "void RegisterAdapters(IoC& ioc)\n";
+    _register_output << "inline void RegisterAdapters(IoC& ioc)\n";
     _register_output << "{\n";
 }
 
 void Generator::generate(const ClassInfo& class_info)
 {
     const std::string adapter_name = class_info._name + "Adapter";
+    // имя интерфейса входит в ключ, чтобы методы с одинаковыми именами
+    // из разных интерфейсов не конфликтовали
+    const std::string interface_name = class_info._namespace.empty()
+        ? class_info._name
+        : class_info._namespace + "." + class_info._name;
     const auto file_path = _output_directory / (adapter_name + ".hpp");
 
     _main_output << "#include \"" << file_path.string() << "\"\n";
@@ -54,24 +59,33 @@ void Generator::generate(const ClassInfo& class_info)
     output << "    " << adapter_name << "(IoC& ioc, UniversalItem& obj): _ioc(ioc), _obj(obj) {}\n\n";
 
     for (const auto& method : class_info._methods) {
-        generate_method(output, method);
+        generate_method(output, method, interface_name);
     }
 
     output << "};\n";
 
-    generate_adaptername(output, class_info._name);
-
     generate_namespace_close(output, class_info._namespace);
 
+    // Специализация AdapterName должна находиться в глобальном пространстве
+    // имён, поэтому для классов из namespace имя класса квалифицируется
+    generate_adaptername(output, class_info._name, class_info._namespace);
+
     // Генерация регистраторов для адаптеров
+    const std::string qualified_name = class_info._namespace.empty()
+        ? class_info._name
+        : class_info._namespace + "::" + class_info._name;
+    const std::string qualified_adapter_name = class_info._namespace.empty()
+        ? adapter_name
+        : class_info._namespace + "::" + adapter_name;
+
     _register_output << "    ioc.resolve<std::shared_ptr<ICommand>>(\n";
     _register_output << "        \"IoC.Register\",\n";
-    _register_output << "        AdapterKey<" << class_info._name << ">(),\n";
+    _register_output << "        AdapterKey<" << qualified_name << ">(),\n";
     _register_output << "        [](IoC& ioc, const Arg& arg) -> std::any\n";
     _register_output << "        {\n";
     _register_output << "            auto* obj = std::any_cast<UniversalItem*>(arg[0]);\n";
     _register_output << "\n";
-    _register_output << "            return std::shared_ptr<" << class_info._name << ">(std::make_shared<" << adapter_name << ">(ioc, *obj));\n";
+    _register_output << "            return std::shared_ptr<" << qualified_name << ">(std::make_shared<" << qualified_adapter_name << ">(ioc, *obj));\n";
     _register_output << "        }\n";
     _register_output << "    )->Execute();\n\n";
 }
@@ -100,7 +114,7 @@ void Generator::generate_namespace_close(std::ostream& output, const std::string
     output << "\n} // namespace " << namespace_name << "\n";
 }
 
-void Generator::generate_method(std::ostream& output, const MethodInfo& method) const
+void Generator::generate_method(std::ostream& output, const MethodInfo& method, const std::string& interface_name) const
 {
     if (method._argument.size() > 1) {
         // аргумент метода должен быть один
@@ -153,7 +167,7 @@ void Generator::generate_method(std::ostream& output, const MethodInfo& method) 
     else {
         output << "<std::shared_ptr<ICommand>>";
     }
-    output << "(\"UniversalItem." << method._name << "\"";
+    output << "(\"UniversalItem." << interface_name << "." << method._name << "\"";
     output << ", &_obj";
     if (!argument_name.empty()) {
         output << ", " << argument_name;
@@ -168,11 +182,15 @@ void Generator::generate_method(std::ostream& output, const MethodInfo& method) 
     output << "    }\n\n";
 }
 
-void Generator::generate_adaptername(std::ostream& output, const std::string& class_name) const
+void Generator::generate_adaptername(std::ostream& output, const std::string& class_name, const std::string& namespace_name) const
 {
+    const std::string qualified_name = namespace_name.empty()
+        ? class_name
+        : namespace_name + "::" + class_name;
+
     output << "\n";
     output << "template<>\n";
-    output << "struct AdapterName<" << class_name << ">\n";
+    output << "struct AdapterName<" << qualified_name << ">\n";
     output << "{\n";
     output << "    static constexpr const char* value = \"Adapter." << class_name << "\";\n";
     output << "};\n\n";

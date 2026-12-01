@@ -29,6 +29,6 @@ void RotateCommand::Execute()
     Vector v = _obj.getDirection();
     double angle = _obj.getAngleDirection() * std::numbers::pi / 180;
     int new_dx = (double)v.getDx() * std::cos(angle) - (double)v.getDy() * std::sin(angle);
-    int new_dy = (double)v.getDy() * std::sin(angle) + (double)v.getDy() * std::cos(angle);
+    int new_dy = (double)v.getDx() * std::sin(angle) + (double)v.getDy() * std::cos(angle);
     _obj.setDirection({new_dx, new_dy});
 };
