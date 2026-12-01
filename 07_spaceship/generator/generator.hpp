@@ -22,7 +22,7 @@ public:
     void generate_tail();
 
 private:
-    void generate_method(std::ostream& output, const MethodInfo& method) const;
+    void generate_method(std::ostream& output, const MethodInfo& method, const std::string& interface_name) const;
     void generate_namespace_open(std::ostream& output, const std::string& namespace_name) const;
     void generate_namespace_close(std::ostream& output, const std::string& namespace_name) const;
     void generate_adaptername(std::ostream& output, const std::string& class_name, const std::string& namespace_name) const;

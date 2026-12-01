@@ -29,6 +29,11 @@ void Generator::generate_head()
 void Generator::generate(const ClassInfo& class_info)
 {
     const std::string adapter_name = class_info._name + "Adapter";
+    // имя интерфейса входит в ключ, чтобы методы с одинаковыми именами
+    // из разных интерфейсов не конфликтовали
+    const std::string interface_name = class_info._namespace.empty()
+        ? class_info._name
+        : class_info._namespace + "." + class_info._name;
     const auto file_path = _output_directory / (adapter_name + ".hpp");
 
     _main_output << "#include \"" << file_path.string() << "\"\n";
@@ -54,7 +59,7 @@ void Generator::generate(const ClassInfo& class_info)
     output << "    " << adapter_name << "(IoC& ioc, UniversalItem& obj): _ioc(ioc), _obj(obj) {}\n\n";
 
     for (const auto& method : class_info._methods) {
-        generate_method(output, method);
+        generate_method(output, method, interface_name);
     }
 
     output << "};\n";
@@ -109,7 +114,7 @@ void Generator::generate_namespace_close(std::ostream& output, const std::string
     output << "\n} // namespace " << namespace_name << "\n";
 }
 
-void Generator::generate_method(std::ostream& output, const MethodInfo& method) const
+void Generator::generate_method(std::ostream& output, const MethodInfo& method, const std::string& interface_name) const
 {
     if (method._argument.size() > 1) {
         // аргумент метода должен быть один
@@ -162,7 +167,7 @@ void Generator::generate_method(std::ostream& output, const MethodInfo& method) 
     else {
         output << "<std::shared_ptr<ICommand>>";
     }
-    output << "(\"UniversalItem." << method._name << "\"";
+    output << "(\"UniversalItem." << interface_name << "." << method._name << "\"";
     output << ", &_obj";
     if (!argument_name.empty()) {
         output << ", " << argument_name;
