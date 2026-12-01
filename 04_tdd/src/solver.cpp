@@ -26,12 +26,12 @@ std::vector<double> Solver::solve(const double& a, const double& b, const double
     }
     else if (d > 0.0) {
         return {
-            (-b + std::sqrt(d)) / 2 * a,
-            (-b - std::sqrt(d)) / 2 * a
+            (-b + std::sqrt(d)) / (2 * a),
+            (-b - std::sqrt(d)) / (2 * a)
         };
     }
     else if (d == 0.0) { // d == 0.0
-        return {-b / 2 * a};
+        return {-b / (2 * a)};
     }
 
     return {};
