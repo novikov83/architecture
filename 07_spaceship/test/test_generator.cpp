@@ -117,14 +117,57 @@ public:
 
 };
 
+} // namespace MyNameSpace
+
 template<>
-struct AdapterName<IClass>
+struct AdapterName<MyNameSpace::IClass>
 {
     static constexpr const char* value = "Adapter.IClass";
 };
 
+)";
 
-} // namespace MyNameSpace
+    EXPECT_EQ(actual, expected);
+}
+
+// Сгенерированный регистратор для интерфейса из namespace должен
+// использовать квалифицированные имена классов
+TEST_F(GeneratorTest, GeneratesRegisterForNamespace)
+{
+    ClassInfo info;
+    info._name = "IClass";
+    info._namespace = "MyNameSpace";
+    info._header_path = "iclass.hpp";
+
+    MethodInfo getter;
+    getter._name = "getValue";
+    getter._return_type = "int";
+    getter._is_const = true;
+
+    info._methods.push_back(getter);
+
+    {
+        Generator generator(test_dir);
+        generator.generate_head();
+        generator.generate(info);
+        generator.generate_tail();
+    }
+
+    const std::string actual = read_file("register.hpp");
+    const std::string expected = R"(inline void RegisterAdapters(IoC& ioc)
+{
+    ioc.resolve<std::shared_ptr<ICommand>>(
+        "IoC.Register",
+        AdapterKey<MyNameSpace::IClass>(),
+        [](IoC& ioc, const Arg& arg) -> std::any
+        {
+            auto* obj = std::any_cast<UniversalItem*>(arg[0]);
+
+            return std::shared_ptr<MyNameSpace::IClass>(std::make_shared<MyNameSpace::IClassAdapter>(ioc, *obj));
+        }
+    )->Execute();
+
+}
 )";
 
     EXPECT_EQ(actual, expected);
