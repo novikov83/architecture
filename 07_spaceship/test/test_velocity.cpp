@@ -35,6 +35,21 @@ TEST_F(ChangeVelocityTest, ChangeVelocityNonSymmetricOk)
     EXPECT_NO_THROW(command.Execute());
     EXPECT_EQ(spaceship.getProperty<Vector>("Velocity"), Vector(-20, 10));
 }
+TEST_F(ChangeVelocityTest, ChangeVelocityAlongAxisOk)
+{
+    // объект, движущийся строго по одной оси, тоже движется:
+    // скорость {0, 5} на 90 градусов -> {-5, 0}
+    spaceship.setProperty<Vector>("Velocity", {0, 5});
+    spaceship.setProperty<int>("AngleDirection", 90);
+    EXPECT_NO_THROW(command.Execute());
+    EXPECT_EQ(spaceship.getProperty<Vector>("Velocity"), Vector(-5, 0));
+
+    // скорость {10, 0} на 90 градусов -> {0, 10}
+    spaceship.setProperty<Vector>("Velocity", {10, 0});
+    spaceship.setProperty<int>("AngleDirection", 90);
+    EXPECT_NO_THROW(command.Execute());
+    EXPECT_EQ(spaceship.getProperty<Vector>("Velocity"), Vector(0, 10));
+}
 TEST_F(ChangeVelocityTest, ChangeVelocityErr)
 {
     // проверка изменения вектора скорости, когда не объект движется

@@ -25,7 +25,7 @@ ChangeVelocityCommand::ChangeVelocityCommand(IChangebleVelocity& obj): _obj(obj)
 void ChangeVelocityCommand::Execute()
 {
     Vector v = _obj.getVelocity();
-    if (v.getDx() == 0 || v.getDy() == 0) {
+    if (v.getDx() == 0 && v.getDy() == 0) {
         throw CommandException("No Velocity");
     }
     double angle = _obj.getAngleDirection() * std::numbers::pi / 180;
