@@ -109,12 +109,14 @@ public:
 
     void Stop() {
         _stopped = true;
+        // добавляем пустую команду в очередь,
         // чтобы выйти из Pop() если очередь пуста
         _queue.Push(std::make_unique<EmptyCommand>());
     }
 
     void HardStop() {
         _stopped = true;
+        // добавляем пустую команду в очередь,
         // чтобы выйти из Pop() если очередь пуста
         _queue.Push(std::make_unique<EmptyCommand>());
     }
@@ -131,7 +133,7 @@ public:
             try {
                 command->Execute();
             }
-            catch (const IException& ex) {
+            catch (const std::exception& ex) {
                 auto new_command = _exception_handler.Handle(std::move(command), ex);
                 if (new_command) {
                     _queue.Push(std::move(new_command));
