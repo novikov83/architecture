@@ -13,6 +13,7 @@ set(TESTS
     test_velocity
     test_ioc
     test_adapter
+    test_thread
 )
 
 include(CTest)

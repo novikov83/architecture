@@ -2,6 +2,8 @@
 
 #include <typeindex>
 #include <memory>
+#include <thread>
+#include <functional>
 
 #include "exception.hpp"
 // #include "common.hpp"
@@ -79,4 +81,38 @@ public:
     explicit StopCommand() {};
     void Execute() override {};
     ~StopCommand() override = default;
+};
+
+// пустая команда чтобы разбудить пустую очередь
+class EmptyCommand: public ICommand {
+public:
+    // explicit StopCommand() {};
+    void Execute() override {};
+    // ~StopCommand() override = default;
+};
+
+// команда устанавливающая переменную в true
+template<typename T>
+class SetTrueCommand: public ICommand {
+    T&   _var;
+public:
+    explicit SetTrueCommand(T& var): _var(var) {};
+    void Execute() override {
+        _var = true;
+    }
+    // ~SoftStopCommand() override = default;
+};
+
+// команда стартующая worker в новом потоке
+class ThreadCommand : public ICommand {
+    std::function<void()> _worker;
+
+public:
+    template<typename T>
+    explicit ThreadCommand(T&& worker)
+        : _worker(std::forward<T>(worker)) {}
+
+    void Execute() override {
+        std::thread(_worker).detach();
+    }
 };

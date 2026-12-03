@@ -118,7 +118,7 @@ public:
 
 private:
     void Worker() {
-        ExceptionHandler handler;
+        // ExceptionHandler handler;
         while (!_stopped) {
             std::unique_ptr<ICommand> command;
 
