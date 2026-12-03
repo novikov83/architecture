@@ -84,7 +84,7 @@ public:
         return _queue.size();
     }
 
-    size_t Empty()
+    bool Empty()
     {
         std::unique_lock lock(_mutex);
         return _queue.empty();
@@ -96,7 +96,18 @@ class CommandHandler
 {
     ThreadSafeQueue&    _queue;
     ExceptionHandler    _exception_handler;
-    std::atomic_bool    _stopped{false};
+    std::mutex          _mutex;
+    bool                _hard_stopped{false};
+    bool                _soft_stopped{false};
+
+    bool IsHardStopped() {
+        std::unique_lock lock(_mutex);
+        return _hard_stopped;
+    }
+    bool IsSoftStopped() {
+        std::unique_lock lock(_mutex);
+        return _soft_stopped;
+    }
 
 public:
     CommandHandler(ThreadSafeQueue& queue): _queue(queue) {}
@@ -107,28 +118,42 @@ public:
         _exception_handler.Add<COMMAND, EXCEPTION, NEW_COMMAND>();
     }
 
-    void Stop() {
-        _stopped = true;
+    // жёсткая остановка: не выполняем оставшиеся команды
+    void HardStop() {
+        {
+            std::unique_lock lock(_mutex);
+            _hard_stopped = true;
+        }
         // добавляем пустую команду в очередь,
         // чтобы выйти из Pop() если очередь пуста
         _queue.Push(std::make_unique<EmptyCommand>());
     }
 
-    void HardStop() {
-        _stopped = true;
+    // мягкая остановка: выполняем все команды из очереди и только потом выходим
+    void SoftStop() {
+        {
+            std::unique_lock lock(_mutex);
+            _soft_stopped = true;
+        }
         // добавляем пустую команду в очередь,
         // чтобы выйти из Pop() если очередь пуста
         _queue.Push(std::make_unique<EmptyCommand>());
-    }
-    void SoftStop() {
-        _queue.Push(std::make_unique<SetTrueCommand<std::atomic_bool>>(_stopped));
     }
 
     void Worker() {
-        while (!_stopped) {
+        while (!IsHardStopped()) {
+            if (IsSoftStopped() && _queue.Empty()) {
+                break;
+            }
+
             std::unique_ptr<ICommand> command;
 
             command = _queue.Pop();
+
+            // hard stop мог прийти, пока ждали Pop()
+            if (IsHardStopped()) {
+                break;
+            }
 
             try {
                 command->Execute();
@@ -148,7 +173,7 @@ class HardStopCommand: public ICommand {
 public:
     HardStopCommand(CommandHandler& handler): _handler(handler) {}
     void Execute() override {
-        _handler.Stop();
+        _handler.HardStop();
     }
 };
 
@@ -157,6 +182,6 @@ class SoftStopCommand: public ICommand {
 public:
     SoftStopCommand(CommandHandler& handler): _handler(handler) {}
     void Execute() override {
-        _handler.Stop();
+        _handler.SoftStop();
     }
 };

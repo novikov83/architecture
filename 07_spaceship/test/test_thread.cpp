@@ -1,7 +1,12 @@
 #include <gtest/gtest.h>
 
 #include <thread.hpp>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <string>
+#include <thread>
 
 class ThreadSafeQueueTest: public ::testing::Test {
 protected:
@@ -69,4 +74,133 @@ TEST_F(ThreadTest, CommandHandler)
 
     // чтобы поток успел остановиться
     std::this_thread::sleep_for(1ms);
+}
+
+// событие для синхронизации потоков в тестах
+class TestEvent {
+    std::mutex                  _mutex;
+    std::condition_variable     _cv;
+    bool                        _set = false;
+public:
+    void Set() {
+        {
+            std::unique_lock lock(_mutex);
+            _set = true;
+        }
+        _cv.notify_all();
+    }
+    void Wait() {
+        std::unique_lock lock(_mutex);
+        _cv.wait(lock, [this] { return _set; });
+    }
+    template <typename Rep, typename Period>
+    bool WaitFor(std::chrono::duration<Rep, Period> timeout) {
+        std::unique_lock lock(_mutex);
+        return _cv.wait_for(lock, timeout, [this] { return _set; });
+    }
+};
+
+class StopTest: public ::testing::Test {
+protected:
+    class CountCommand: public ICommand {
+        std::atomic_int& _counter;
+    public:
+        CountCommand(std::atomic_int& counter): _counter(counter) {}
+        void Execute() override {
+            ++_counter;
+        }
+    };
+    class WaitCommand: public ICommand {
+        TestEvent& _gate;
+    public:
+        WaitCommand(TestEvent& gate): _gate(gate) {}
+        void Execute() override {
+            _gate.Wait();
+        }
+    };
+
+    ThreadSafeQueue _queue;
+    CommandHandler  _handler{_queue};
+    TestEvent       _finished;
+    std::thread     _thread;
+
+    // запуск обработчика в отдельном потоке
+    void StartWorker() {
+        _thread = std::thread([this]() {
+            _handler.Worker();
+            _finished.Set();
+        });
+    }
+    void TearDown() override {
+        _handler.HardStop();
+        if (_thread.joinable()) {
+            _thread.join();
+        }
+    }
+};
+
+// hard stop: поток завершается, оставшиеся команды не выполняются
+TEST_F(StopTest, HardStopSkipsQueuedCommands)
+{
+    std::atomic_int executed{0};
+    _queue.Push(std::make_unique<HardStopCommand>(_handler));
+    _queue.Push(std::make_unique<CountCommand>(executed));
+
+    StartWorker();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(executed, 0);
+}
+
+// hard stop из другого потока будит ожидающий Pop() и завершает поток
+TEST_F(StopTest, HardStopWakesIdleWorker)
+{
+    StartWorker();
+
+    _handler.HardStop();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+}
+
+// soft stop: поток завершается, когда очередь пуста, и все команды выполнены
+TEST_F(StopTest, SoftStopRunsAllQueuedCommands)
+{
+    std::atomic_int executed{0};
+    _queue.Push(std::make_unique<CountCommand>(executed));
+    _queue.Push(std::make_unique<SoftStopCommand>(_handler));
+    _queue.Push(std::make_unique<CountCommand>(executed));
+    _queue.Push(std::make_unique<CountCommand>(executed));
+
+    StartWorker();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(executed, 3);
+}
+
+// soft stop не прерывает выполняющуюся команду и не завершает поток, пока она не закончилась
+TEST_F(StopTest, SoftStopWaitsForRunningCommand)
+{
+    TestEvent       gate;
+    std::atomic_int executed{0};
+    _queue.Push(std::make_unique<WaitCommand>(gate));
+    _queue.Push(std::make_unique<SoftStopCommand>(_handler));
+    _queue.Push(std::make_unique<CountCommand>(executed));
+
+    StartWorker();
+
+    EXPECT_FALSE(_finished.WaitFor(10ms));
+    gate.Set();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(executed, 1);
+}
+
+// soft stop из другого потока будит ожидающий Pop() и завершает поток
+TEST_F(StopTest, SoftStopWakesIdleWorker)
+{
+    StartWorker();
+
+    _handler.SoftStop();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
 }
