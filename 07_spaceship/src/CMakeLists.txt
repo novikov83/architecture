@@ -14,6 +14,7 @@ add_library(spaceship SHARED
     velocity.cpp velocity.hpp
     ioc.hpp
     adapter.hpp
+    thread.hpp
 )
 
 target_compile_features(spaceship PUBLIC cxx_std_20)
