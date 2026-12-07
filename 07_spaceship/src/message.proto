@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package spaceship.proto;
+
+// Универсальное значение аргумента
+message ArgumentValue {
+  oneof kind {
+    string string_value = 1;
+    sint32 int32_value = 2;
+    sint64 int64_value = 3;
+    double double_value = 4;
+    bool bool_value = 5;
+    bytes bytes_value = 6;
+
+    ArgumentList list_value = 7;
+    ArgumentMap map_value = 8;
+  }
+}
+
+// Массив значений
+message ArgumentList {
+  repeated ArgumentValue values = 1;
+}
+
+// Ассоциативный массив значений
+message ArgumentMap {
+  map<string, ArgumentValue> values = 1;
+}
+
+// Собщение для нашего сервиса
+message Message {
+  string game_id = 1;
+  string operation_id = 2;
+  string item_id = 3;
+  map<string, ArgumentValue> arguments = 4;
+}
+
+// Тестовые: для изучения protobuf
+// Координаты корабля
+message Position {
+  int32 x = 1;
+  int32 y = 2;
+}
+
+// Сообщение о корабле: скалярные, вложенные, repeated, map и oneof поля
+message Ship {
+  string name = 1;
+  int32 fuel = 2;
+  Position location = 3;
+  repeated string crew = 4;
+  map<string, int32> cargo = 5;
+  oneof status {
+    string docked_at = 6;
+    int32 orbit_altitude = 7;
+  }
+  // optional в proto3: есть признак наличия поля (has_callsign)
+  optional string callsign = 8;
+}
+
+/*
+   proto/
+     company/
+       users/
+         v1/
+           user.proto
+       orders/
+         v1/
+           order.proto
+       payments/
+         v1/
+           payment.proto
+*/

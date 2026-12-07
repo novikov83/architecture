@@ -14,6 +14,7 @@ set(TESTS
     test_ioc
     test_adapter
     test_thread
+    test_protobuf
 )
 
 include(CTest)
@@ -66,6 +67,14 @@ if(CppKafka_FOUND)
     add_executable(test_broker test_broker.cpp)
     target_link_libraries(test_broker PRIVATE CppKafka::cppkafka GTest::gmock_main)
     target_compile_features(test_broker PUBLIC cxx_std_20)
+
+    # librdkafka тянет ssl/crypto голыми именами; на macOS (Homebrew) их каталога
+    # нет в путях линкера, поэтому добавляем каталог самой librdkafka
+    get_target_property(RDKAFKA_LOCATION RdKafka::rdkafka IMPORTED_LOCATION)
+    if(RDKAFKA_LOCATION)
+        get_filename_component(RDKAFKA_LIB_DIR "${RDKAFKA_LOCATION}" DIRECTORY)
+        target_link_directories(test_broker PRIVATE "${RDKAFKA_LIB_DIR}")
+    endif()
     gtest_discover_tests(test_broker)
 else()
     message(STATUS "CppKafka not found: test_broker is disabled")
