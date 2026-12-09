@@ -29,12 +29,12 @@ public:
 class MoveWithGeneratedAndIoCTest: public ::testing::Test {
 protected:
     // Создание Скоупа (родителя) с Фабрикой-регистратором
-    std::shared_ptr<Scope> _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> std::any {
+    std::shared_ptr<Scope> _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> IoCValue {
         if (arg.size() != 2) {throw std::invalid_argument("IoC.Register expects (std::string key, factory)");}
         return std::shared_ptr<ICommand>(std::make_shared<IoCRegisterCommand>(
             ioc, 
-            std::any_cast<const std::string&>(arg[0]),
-            std::any_cast<Factory>(arg[1])
+            arg[0].Get<std::string>(),
+            arg[1].Get<Factory>()
         ));
     });
     // Создание IoC со Скоупом-родителем
@@ -49,22 +49,22 @@ TEST_F(MoveWithGeneratedAndIoCTest, MoveObject)
 {
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getVelocity", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getVelocity expects (UniversalObject*)");}
-        UniversalItem* obj = std::any_cast<UniversalItem*>(arg[0]);
+        UniversalItem* obj = arg[0].Get<UniversalItem*>();
         return obj->getProperty<Vector>("Velocity");
     })->Execute();
 
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getLocation", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getLocation expects (UniversalObject*)");}
-        UniversalItem* obj = std::any_cast<UniversalItem*>(arg[0]);
+        UniversalItem* obj = arg[0].Get<UniversalItem*>();
         return obj->getProperty<Point>("Location");
     })->Execute();
 
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.setLocation", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.IMoving.setLocation expects (UniversalItem*, Point)");}
         return std::shared_ptr<ICommand>(std::make_shared<SetPropertyCommand<Point>>(
-            std::any_cast<UniversalItem*>(arg[0]),
+            arg[0].Get<UniversalItem*>(),
             "Location",
-            std::any_cast<Point>(arg[1])
+            arg[1].Get<Point>()
         ));
     })->Execute();
 
@@ -82,12 +82,12 @@ TEST_F(MoveWithGeneratedAndIoCTest, MoveObject)
 class MoveWithGeneratedAdapterTest: public ::testing::Test {
 protected:
     // Создание Скоупа (родителя) с Фабрикой-регистратором
-    std::shared_ptr<Scope> _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> std::any {
+    std::shared_ptr<Scope> _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> IoCValue {
         if (arg.size() != 2) {throw std::invalid_argument("IoC.Register expects (std::string key, factory)");}
         return std::shared_ptr<ICommand>(std::make_shared<IoCRegisterCommand>(
             ioc, 
-            std::any_cast<const std::string&>(arg[0]),
-            std::any_cast<Factory>(arg[1])
+            arg[0].Get<std::string>(),
+            arg[1].Get<Factory>()
         ));
     });
     // Создание IoC со Скоупом-родителем
@@ -99,22 +99,22 @@ TEST_F(MoveWithGeneratedAdapterTest, GeneratedAdapter)
 
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getVelocity", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getVelocity expects (UniversalObject*)");}
-        UniversalItem* obj = std::any_cast<UniversalItem*>(arg[0]);
+        UniversalItem* obj = arg[0].Get<UniversalItem*>();
         return obj->getProperty<Vector>("Velocity");
     })->Execute();
 
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getLocation", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getLocation expects (UniversalItem*)");}
-        UniversalItem* obj = std::any_cast<UniversalItem*>(arg[0]);
+        UniversalItem* obj = arg[0].Get<UniversalItem*>();
         return obj->getProperty<Point>("Location");
     })->Execute();
 
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.setLocation", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.IMoving.setLocation expects (UniversalItem*, Point)");}
         return std::shared_ptr<ICommand>(std::make_shared<SetPropertyCommand<Point>>(
-            std::any_cast<UniversalItem*>(arg[0]),
+            arg[0].Get<UniversalItem*>(),
             "Location",
-            std::any_cast<Point>(arg[1])
+            arg[1].Get<Point>()
         ));
     })->Execute();
 
@@ -150,23 +150,23 @@ TEST_F(MoveWithGeneratedAdapterTest, GeneratedSpecAdapter)
 
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IClass.getValue", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IClass.getValue expects (UniversalItem*)");}
-        UniversalItem* obj = std::any_cast<UniversalItem*>(arg[0]);
+        UniversalItem* obj = arg[0].Get<UniversalItem*>();
         return obj->getProperty<int>("Value");
     })->Execute();
 
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IClass.setValue", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.IClass.setValue expects (UniversalItem*, int)");}
         return std::shared_ptr<ICommand>(std::make_shared<SetPropertyCommand<int>>(
-            std::any_cast<UniversalItem*>(arg[0]),
+            arg[0].Get<UniversalItem*>(),
             "Value",
-            std::any_cast<int>(arg[1])
+            arg[1].Get<int>()
         ));
     })->Execute();
 
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IClass.finish", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IClass.finish expects (UniversalItem*)");}
         return std::shared_ptr<ICommand>(std::make_shared<FinishCommand>(
-            std::any_cast<UniversalItem*>(arg[0])
+            arg[0].Get<UniversalItem*>()
         ));
     })->Execute();
 

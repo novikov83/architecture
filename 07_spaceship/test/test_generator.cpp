@@ -262,9 +262,9 @@ TEST_F(GeneratorTest, GeneratesRegisterForNamespace)
     ioc.resolve<std::shared_ptr<ICommand>>(
         "IoC.Register",
         AdapterKey<MyNameSpace::IClass>(),
-        [](IoC& ioc, const Arg& arg) -> std::any
+        [](IoC& ioc, const Arg& arg) -> IoCValue
         {
-            auto* obj = std::any_cast<UniversalItem*>(arg[0]);
+            auto* obj = arg[0].Get<UniversalItem*>();
 
             return std::shared_ptr<MyNameSpace::IClass>(std::make_shared<MyNameSpace::IClassAdapter>(ioc, *obj));
         }

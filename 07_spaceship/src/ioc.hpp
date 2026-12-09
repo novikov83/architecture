@@ -3,10 +3,12 @@
 #include <unordered_map>
 #include <functional>
 #include <memory>
-#include <any>
+#include <array>
+#include <span>
 
 #include <vector>
 #include <string>
+#include <string_view>
 #include <iostream>
 #include <stdexcept>
 #include <type_traits>
@@ -25,15 +27,83 @@
 // передавать в конструкторе Споупа. Это ограничение С++ - нет
 // возможности создать объект типа по его строковому названию.
 
+// IoCValue - значение аргумента или результата Фабрики.
+// Хранит объект любого перемещаемого типа, в том числе move-only
+// (например, std::unique_ptr). Копирование не поддерживается.
+class IoCValue {
+    template<typename T>
+    static void Delete(void* value) {
+        delete static_cast<T*>(value);
+    }
+
+    std::unique_ptr<void, void(*)(void*)>   _value{nullptr, nullptr};
+    const std::type_info*                   _type = nullptr;
+
+public:
+    IoCValue() = default;
+
+    template<typename T> requires (!std::is_same_v<std::decay_t<T>, IoCValue>)
+    IoCValue(T&& value):
+    _value(new std::decay_t<T>(std::forward<T>(value)), &Delete<std::decay_t<T>>),
+    _type(&typeid(std::decay_t<T>)) {}
+
+    IoCValue(const IoCValue&) = delete;
+    IoCValue& operator=(const IoCValue&) = delete;
+
+    IoCValue(IoCValue&& other) noexcept:
+    _value(std::move(other._value)), _type(std::exchange(other._type, nullptr)) {}
+
+    IoCValue& operator=(IoCValue&& other) noexcept {
+        _value = std::move(other._value);
+        _type = std::exchange(other._type, nullptr);
+        return *this;
+    }
+
+    bool Holds(const std::type_info& type) const {
+        return _type && *_type == type;
+    }
+
+    template<typename T>
+    bool Holds() const {
+        return Holds(typeid(T));
+    }
+
+    // Доступ без извлечения значения, бросает std::bad_cast при другом типе
+    template<typename T>
+    const T& Get() const {
+        if (!Holds<T>()) {throw std::bad_cast{};}
+        return *static_cast<const T*>(_value.get());
+    }
+
+    // Извлечение значения с передачей владения, бросает std::bad_cast при другом типе
+    template<typename T>
+    T Take() {
+        if (!Holds<T>()) {throw std::bad_cast{};}
+        T value = std::move(*static_cast<T*>(_value.get()));
+        _value.reset();
+        _type = nullptr;
+        return value;
+    }
+};
+
 class IoC;
 
 // Arg - набор аргументов любого типа.
-using Arg = std::vector<std::any>;
+// Это просто вид на массив, который создаётся в resolve() на стеке.
+using Arg = std::span<const IoCValue>;
 
 // Factory - Фабрика создающая объекты
 // может принимать любое количество аргументов,
 // в том числе и не принимать аргументы совсем.
-using Factory = std::function<std::any(IoC&, const Arg&)>;
+using Factory = std::function<IoCValue(IoC&, const Arg&)>;
+
+// Прозрачный хеш: поиск по std::string_view без создания std::string
+struct StringHash {
+    using is_transparent = void;
+    std::size_t operator()(std::string_view s) const noexcept {
+        return std::hash<std::string_view>{}(s);
+    }
+};
 
 // Scope - это ассоциативное хранилище "Ключ - Значение"
 // где:
@@ -44,8 +114,8 @@ using Factory = std::function<std::any(IoC&, const Arg&)>;
 // не дублировать в обычных Скоупах.
 class Scope {
 public:
-    std::shared_ptr<Scope>                      _parent; // указатель не Скоуп-родитель
-    std::unordered_map<std::string, Factory>    _factory; // хранилище Фабрик
+    std::shared_ptr<Scope>                                                  _parent; // указатель не Скоуп-родитель
+    std::unordered_map<std::string, Factory, StringHash, std::equal_to<>>   _factory; // хранилище Фабрик
 
 public:
     // Данный конструктор используется для создания Скоупа и 
@@ -85,65 +155,56 @@ public:
     // Единственный публичный метод для получения объекта
     // В соответствии с SOLID максимально универсальный
     // По ключу и любому количеству аргументов, возвращает
-    // std::shared_ptr на объект нужного типа.
+    // объект запрошенного типа, например std::shared_ptr или std::unique_ptr.
     template<typename T, typename ... ARG>
-    // std::shared_ptr<T> resolve(const std::string& key, ARG&& ... a) {
-    T resolve(const std::string& key, ARG&& ... a) {
+    T resolve(std::string_view key, ARG&& ... a) {
 
-        // Преобразование аргументов resolve() в массив
-        // аргументов типа std::any.
-        Arg arg;
-        arg.reserve(sizeof...(ARG));
-        (arg.push_back(Pack(std::forward<ARG>(a))), ...);
+        // Аргументы живут на стеке, без выделения памяти под вектор
+        std::array<IoCValue, sizeof...(ARG)> values{Pack(std::forward<ARG>(a))...};
+        const Arg arg{values};
 
-        // Поиск по ключу Нужной фабрики
-        std::any result;
-        auto scope = _scope;
-        while (scope) {
-            auto it = scope->_factory.find(key);
-            if (it == scope->_factory.end()) {
-                scope = scope->_parent;
-            }
-            else {
-                result = it->second(*this, arg);
-                break;
-            }
-        }
-        if (!scope) {
-            throw std::runtime_error("IoC: factory with key '" + key + "' not found");
+        // Голова списка удерживается на время вызова Фабрики
+        std::shared_ptr<Scope> head = _scope;
+        const Factory* factory = FindFactory(head.get(), key);
+        if (!factory) {
+            throw std::runtime_error("IoC: factory with key '" + std::string(key) + "' not found");
         }
 
-        try {
-            // return std::any_cast<std::shared_ptr<T>>(std::move(result));
-            return std::any_cast<T>(std::move(result));
-        }
-        catch (const std::bad_any_cast&) {
+        IoCValue result = (*factory)(*this, arg);
+        if (!result.Holds<T>()) {
             throw std::runtime_error(
-                "IoC: factory with '" + key + "' is registered with a different type than "
+                "IoC: factory with '" + std::string(key) + "' is registered with a different type than "
                 + typeid(T).name()
-                + " (return std::shared_ptr of the exact requested type from the factory)");
+                + " (return exactly the requested type from the factory)");
         }
-        catch (...) {
-            throw std::runtime_error("IoC: Unknown exception");
-        }
-
+        return result.Take<T>();
     };
 
 private:
+    static const Factory* FindFactory(const Scope* scope, std::string_view key) {
+        for (; scope; scope = scope->_parent.get()) {
+            auto it = scope->_factory.find(key);
+            if (it != scope->_factory.end()) {
+                return &it->second;
+            }
+        }
+        return nullptr;
+    }
+
     template <class F>
     static Factory MakeFactory(F f) {
-        return [f = std::move(f)](IoC& ioc, const Arg& arg) mutable -> std::any {
+        return [f = std::move(f)](IoC& ioc, const Arg& arg) mutable -> IoCValue {
             if constexpr (std::is_invocable_v<F&, IoC&, const Arg&>) {
-                return std::any(f(ioc, arg));
+                return IoCValue(f(ioc, arg));
             }
             else {
-                return std::any(f(ioc));
+                return IoCValue(f(ioc));
             }
         };
     }
 
     template <class V>
-    static std::any Pack(V&& v) {
+    static IoCValue Pack(V&& v) {
         using D = std::decay_t<V>;
         // if constexpr (std::is_convertible_v<D, std::string>) {
         if constexpr (std::is_convertible_v<V, std::string>) {
@@ -154,7 +215,7 @@ private:
             return MakeFactory(D(std::forward<V>(v)));
         }
         else {
-            return std::any(std::forward<V>(v));
+            return IoCValue(std::forward<V>(v));
         }
     }
 

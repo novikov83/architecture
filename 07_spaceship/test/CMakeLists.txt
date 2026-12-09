@@ -12,6 +12,7 @@ set(TESTS
     test_fuel
     test_velocity
     test_ioc
+    test_ioc_value
     test_adapter
     test_thread
     test_protobuf

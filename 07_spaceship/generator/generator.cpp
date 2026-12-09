@@ -81,9 +81,9 @@ void Generator::generate(const ClassInfo& class_info)
     _register_output << "    ioc.resolve<std::shared_ptr<ICommand>>(\n";
     _register_output << "        \"IoC.Register\",\n";
     _register_output << "        AdapterKey<" << qualified_name << ">(),\n";
-    _register_output << "        [](IoC& ioc, const Arg& arg) -> std::any\n";
+    _register_output << "        [](IoC& ioc, const Arg& arg) -> IoCValue\n";
     _register_output << "        {\n";
-    _register_output << "            auto* obj = std::any_cast<UniversalItem*>(arg[0]);\n";
+    _register_output << "            auto* obj = arg[0].Get<UniversalItem*>();\n";
     _register_output << "\n";
     _register_output << "            return std::shared_ptr<" << qualified_name << ">(std::make_shared<" << qualified_adapter_name << ">(ioc, *obj));\n";
     _register_output << "        }\n";

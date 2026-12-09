@@ -47,12 +47,12 @@ public:
 class IoCTest: public ::testing::Test {
 protected:
     // Создание Скоупа (родителя) с Фабрикой-регистратором
-    std::shared_ptr<Scope> _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> std::any {
+    std::shared_ptr<Scope> _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> IoCValue {
         if (arg.size() != 2) {throw std::invalid_argument("IoC.Register expects (std::string key, factory)");}
         return std::shared_ptr<ICommand>(std::make_shared<IoCRegisterCommand>(
             ioc, 
-            std::any_cast<const std::string&>(arg[0]),
-            std::any_cast<Factory>(arg[1])
+            arg[0].Get<std::string>(),
+            arg[1].Get<Factory>()
         ));
     });
     // Создание IoC со Скоупом-родителем
@@ -95,7 +95,7 @@ TEST_F(IoCTest, IoC_NewScope_1)
 
     // Регистрация Фабрики по созданию Скоупа
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoC.NewScope", [](IoC& ioc, const Arg& arg){
-        return std::make_shared<Scope>(std::any_cast<std::shared_ptr<Scope>>(arg[0]));
+        return std::make_shared<Scope>(arg[0].Get<std::shared_ptr<Scope>>());
     })->Execute();
     // Проверка, что Фабрика зарегистрировалась
     EXPECT_EQ(_root_scope->_factory.size(), 2);
@@ -122,7 +122,7 @@ TEST_F(IoCTest, IoC_SetScope_1)
     // Регистрация Фабрики по созданию Скоупа
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoC.NewScope", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("IoC.NewScope expects (std::shared_ptr<Scope>)");}
-        return std::make_shared<Scope>(std::any_cast<std::shared_ptr<Scope>>(arg[0]));
+        return std::make_shared<Scope>(arg[0].Get<std::shared_ptr<Scope>>());
     })->Execute();
 
     // Создание объектов Скоуп
@@ -131,7 +131,7 @@ TEST_F(IoCTest, IoC_SetScope_1)
     // Регистрация Фабрикb по установке Скоупа
     _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoC.SetScope", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("IoC.SetScope expects (std::shared_ptr<Scope>)");}
-        return std::shared_ptr<ICommand>(std::make_shared<IoCSetScopeCommand>(ioc, std::any_cast<std::shared_ptr<Scope>>(arg[0])));
+        return std::shared_ptr<ICommand>(std::make_shared<IoCSetScopeCommand>(ioc, arg[0].Get<std::shared_ptr<Scope>>()));
     })->Execute();
 
     // Установка нового Скоупа
@@ -157,14 +157,27 @@ TEST_F(IoCTest, IoC_GetScope_1)
     EXPECT_EQ(scope->_factory.contains("IoC.GetScope"), true);
 }
 
+// Проверка, что IoC отдаёт move-only объекты и различает владение по типу запроса
+TEST_F(IoCTest, IoC_UniquePtr_1)
+{
+    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "ServiceA", [](IoC& ioc){
+        return std::unique_ptr<IService>(std::make_unique<ServiceA>());
+    })->Execute();
+
+    auto service = _ioc.resolve<std::unique_ptr<IService>>("ServiceA");
+    EXPECT_EQ(service->name(), "This is ServiceA");
+
+    EXPECT_THROW(_ioc.resolve<std::shared_ptr<IService>>("ServiceA"), std::runtime_error);
+}
+
 class IoCTestThread: public ::testing::Test {
 protected:
-    std::shared_ptr<Scope> _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> std::any {
+    std::shared_ptr<Scope> _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> IoCValue {
         if (arg.size() != 2) {throw std::invalid_argument("IoC.Register expects (std::string key, factory)");}
         return std::shared_ptr<ICommand>(std::make_shared<IoCRegisterCommand>(
             ioc, 
-            std::any_cast<const std::string&>(arg[0]),
-            std::any_cast<Factory>(arg[1])
+            arg[0].Get<std::string>(),
+            arg[1].Get<Factory>()
         ));
     });
     IoC     _ioc{_root_scope};
@@ -172,12 +185,12 @@ protected:
 protected:
     void SetUp() override {
         EXPECT_NO_THROW(_ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoC.NewScope", [](IoC& ioc, const Arg& arg){
-            return std::make_shared<Scope>(std::any_cast<std::shared_ptr<Scope>>(arg[0]));
+            return std::make_shared<Scope>(arg[0].Get<std::shared_ptr<Scope>>());
         })->Execute());
 
         EXPECT_NO_THROW(_ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoC.SetScope", [](IoC& ioc, const Arg& arg){
             if (arg.size() != 1) {throw std::invalid_argument("IoC.SetScope expects (std::shared_ptr<Scope>)");}
-            return std::shared_ptr<ICommand>(std::make_shared<IoCSetScopeCommand>(ioc, std::any_cast<std::shared_ptr<Scope>>(arg[0])));
+            return std::shared_ptr<ICommand>(std::make_shared<IoCSetScopeCommand>(ioc, arg[0].Get<std::shared_ptr<Scope>>()));
         })->Execute());
 
         EXPECT_NO_THROW(_ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoC.GetScope", [](IoC& ioc){
