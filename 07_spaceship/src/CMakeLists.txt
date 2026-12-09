@@ -15,7 +15,8 @@ add_library(spaceship SHARED
     ioc.hpp
     store.hpp
     adapter.hpp
-    thread.hpp
+    thread.hpp thread.cpp
+    message.hpp message.cpp
     message.proto
 )
 
@@ -34,6 +35,17 @@ protobuf_generate(LANGUAGE cpp OUT_VAR PROTO_SRCS PROTOS message.proto)
 target_sources(spaceship PRIVATE ${PROTO_SRCS})
 target_include_directories(spaceship PUBLIC "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(spaceship PUBLIC protobuf::libprotobuf)
+
+# Kafka: источник входящих сообщений для RequestHandler
+target_link_libraries(spaceship PRIVATE CppKafka::cppkafka)
+
+# librdkafka тянет ssl/crypto голыми именами; на macOS (Homebrew) их каталога
+# нет в путях линкера, поэтому добавляем каталог самой librdkafka
+get_target_property(RDKAFKA_LOCATION RdKafka::rdkafka IMPORTED_LOCATION)
+if(RDKAFKA_LOCATION)
+    get_filename_component(RDKAFKA_LIB_DIR "${RDKAFKA_LOCATION}" DIRECTORY)
+    target_link_directories(spaceship PRIVATE "${RDKAFKA_LIB_DIR}")
+endif()
 
 # Сервер игры
 add_executable(server server.cpp)

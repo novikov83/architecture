@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <queue>
 #include <mutex>
@@ -8,6 +9,11 @@
 
 #include "command.hpp"
 #include "handler.hpp"
+#include "message.hpp"
+
+namespace spaceship::proto {
+    class Message;
+}
 
 // потокобезопасная очередь комманд
 // SPSC - Single Producer Single Consumer
@@ -54,7 +60,7 @@ public:
     {
         std::unique_lock lock(_mutex);
         if (_queue.empty()) {
-            bool got = _cv.wait(lock, timeout, [this] {
+            _cv.wait_for(lock, timeout, [this] {
                 return (!_queue.empty() || _stopped);
             });
             if (_queue.empty()) {
@@ -183,35 +189,16 @@ public:
 // обработчик внешних запросов (входящая очередь Kafka)
 class RequestHandler: public IHandler
 {
+    std::shared_ptr<IMessageSource> _source;
+
+    // команда из сообщения будет создаваться здесь
+    void HandleMessage(const spaceship::proto::Message& message);
+
 public:
-    using IHandler::IHandler;
+    RequestHandler(std::shared_ptr<ThreadSafeQueue> queue, std::shared_ptr<IMessageSource> source):
+        IHandler(std::move(queue)), _source(std::move(source)) {}
 
-    void Worker() override {
-        while (!IsHardStopped()) {
-            if (IsSoftStopped() && _queue->Empty()) {
-                break;
-            }
-
-            std::unique_ptr<ICommand> command;
-
-            command = _queue->Pop();
-
-            // hard stop мог прийти, пока ждали Pop()
-            if (IsHardStopped()) {
-                break;
-            }
-
-            try {
-                command->Execute();
-            }
-            catch (const std::exception& ex) {
-                auto new_command = _exception_handler.Handle(std::move(command), ex);
-                if (new_command) {
-                    _queue->Push(std::move(new_command));
-                }
-            }
-        }
-    };
+    void Worker() override;
 };
 
 class HardStopCommand: public ICommand {

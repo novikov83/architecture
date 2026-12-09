@@ -16,6 +16,7 @@ set(TESTS
     test_store
     test_adapter
     test_thread
+    test_request_handler
     test_protobuf
 )
 
@@ -64,7 +65,6 @@ target_link_libraries(test_generator PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_generator)
 
 # Интеграционный тест брокера Kafka (нужен cppkafka)
-find_package(CppKafka QUIET)
 if(CppKafka_FOUND)
     add_executable(test_broker test_broker.cpp)
     target_link_libraries(test_broker PRIVATE CppKafka::cppkafka GTest::gmock_main)
