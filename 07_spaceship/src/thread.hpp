@@ -91,10 +91,11 @@ public:
     }
 };
 
-// обработчик команд из очереди
-class CommandHandler
+// базовый обработчик команд из очереди
+class IHandler
 {
-    ThreadSafeQueue&    _queue;
+protected:
+    std::shared_ptr<ThreadSafeQueue> _queue;
     ExceptionHandler    _exception_handler;
     std::mutex          _mutex;
     bool                _hard_stopped{false};
@@ -110,7 +111,8 @@ class CommandHandler
     }
 
 public:
-    CommandHandler(ThreadSafeQueue& queue): _queue(queue) {}
+    IHandler(std::shared_ptr<ThreadSafeQueue> queue): _queue(std::move(queue)) {}
+    virtual ~IHandler() = default;
 
     // добавление обработчика для сочетания "тип команды" + "тип исключения"
     template<typename COMMAND, typename EXCEPTION, typename NEW_COMMAND>
@@ -126,7 +128,7 @@ public:
         }
         // добавляем пустую команду в очередь,
         // чтобы выйти из Pop() если очередь пуста
-        _queue.Push(std::make_unique<EmptyCommand>());
+        _queue->Push(std::make_unique<EmptyCommand>());
     }
 
     // мягкая остановка: выполняем все команды из очереди и только потом выходим
@@ -137,18 +139,28 @@ public:
         }
         // добавляем пустую команду в очередь,
         // чтобы выйти из Pop() если очередь пуста
-        _queue.Push(std::make_unique<EmptyCommand>());
+        _queue->Push(std::make_unique<EmptyCommand>());
     }
 
-    void Worker() {
+    // цикл обработки команд из очереди
+    virtual void Worker() = 0;
+};
+
+// обработчик команд из очереди
+class CommandHandler: public IHandler
+{
+public:
+    using IHandler::IHandler;
+
+    void Worker() override {
         while (!IsHardStopped()) {
-            if (IsSoftStopped() && _queue.Empty()) {
+            if (IsSoftStopped() && _queue->Empty()) {
                 break;
             }
 
             std::unique_ptr<ICommand> command;
 
-            command = _queue.Pop();
+            command = _queue->Pop();
 
             // hard stop мог прийти, пока ждали Pop()
             if (IsHardStopped()) {
@@ -161,7 +173,41 @@ public:
             catch (const std::exception& ex) {
                 auto new_command = _exception_handler.Handle(std::move(command), ex);
                 if (new_command) {
-                    _queue.Push(std::move(new_command));
+                    _queue->Push(std::move(new_command));
+                }
+            }
+        }
+    };
+};
+
+// обработчик внешних запросов (входящая очередь Kafka)
+class RequestHandler: public IHandler
+{
+public:
+    using IHandler::IHandler;
+
+    void Worker() override {
+        while (!IsHardStopped()) {
+            if (IsSoftStopped() && _queue->Empty()) {
+                break;
+            }
+
+            std::unique_ptr<ICommand> command;
+
+            command = _queue->Pop();
+
+            // hard stop мог прийти, пока ждали Pop()
+            if (IsHardStopped()) {
+                break;
+            }
+
+            try {
+                command->Execute();
+            }
+            catch (const std::exception& ex) {
+                auto new_command = _exception_handler.Handle(std::move(command), ex);
+                if (new_command) {
+                    _queue->Push(std::move(new_command));
                 }
             }
         }
@@ -169,18 +215,18 @@ public:
 };
 
 class HardStopCommand: public ICommand {
-    CommandHandler& _handler;
+    IHandler& _handler;
 public:
-    HardStopCommand(CommandHandler& handler): _handler(handler) {}
+    HardStopCommand(IHandler& handler): _handler(handler) {}
     void Execute() override {
         _handler.HardStop();
     }
 };
 
 class SoftStopCommand: public ICommand {
-    CommandHandler& _handler;
+    IHandler& _handler;
 public:
-    SoftStopCommand(CommandHandler& handler): _handler(handler) {}
+    SoftStopCommand(IHandler& handler): _handler(handler) {}
     void Execute() override {
         _handler.SoftStop();
     }

@@ -149,3 +149,32 @@ TEST(AstAnalyzerTest, FindsForward)
 
     EXPECT_TRUE(classes.empty());
 }
+
+TEST(AstAnalyzerTest, SkipsClassWithoutDefaultConstructor)
+{
+    // Проверка пропускания абстрактного класса без конструктора по умолчанию
+    auto classes = analyze_code(R"(
+        class IClass {
+        public:
+            IClass(int value);
+            virtual void setValue(int newValue) = 0;
+        };
+    )");
+
+    EXPECT_TRUE(classes.empty());
+}
+
+TEST(AstAnalyzerTest, FindsClassWithDefaultConstructor)
+{
+    // Проверка абстрактного класса с конструктором по умолчанию
+    auto classes = analyze_code(R"(
+        class IClass {
+        public:
+            IClass() = default;
+            virtual void setValue(int newValue) = 0;
+        };
+    )");
+
+    EXPECT_EQ(classes.size(), 1);
+    EXPECT_EQ(classes[0]._qualified_name, "IClass");
+}

@@ -13,6 +13,7 @@ add_library(spaceship SHARED
     macro.hpp
     velocity.cpp velocity.hpp
     ioc.hpp
+    store.hpp
     adapter.hpp
     thread.hpp
     message.proto

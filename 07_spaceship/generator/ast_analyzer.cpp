@@ -42,6 +42,11 @@ bool AstAnalyzer::VisitCXXRecordDecl(clang::CXXRecordDecl* declaration)
         return true;
     }
 
+    // Адаптер наследует класс и создаёт его по умолчанию, поэтому без конструктора по умолчанию адаптер не скомпилируется
+    if (!declaration->hasDefaultConstructor()) {
+        return true;
+    }
+
     // Пропускаем системное
     if (_context.getSourceManager().isInSystemHeader(declaration->getLocation())) {
         return true;

@@ -1,52 +1,76 @@
 #include <iostream>
 #include <memory>
+#include <chrono>
 
 #include "ioc.hpp"
 #include "thread.hpp"
+#include "store.hpp"
 
-int main(int argc, char** argv)
+using namespace std::chrono_literals;
+
+void RegisterFactories(std::shared_ptr<IoC>& ioc)
 {
     // создание IoC
     std::shared_ptr<Scope> scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> IoCValue {
         if (arg.size() != 2) {throw std::invalid_argument("IoC.Register expects (std::string key, factory)");}
-        return std::shared_ptr<ICommand>(std::make_shared<IoCRegisterCommand>(
-            ioc, 
-            arg[0].Get<std::string>(),
-            arg[1].Get<Factory>()
-        ));
+        return std::shared_ptr<ICommand>(std::make_shared<IoCRegisterCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<Factory>()));
     });
-    IoC ioc{scope};
+    ioc = std::make_shared<IoC>(scope);
 
-    // создание главной очереди команд с обработчиком
-    ThreadSafeQueue     main_queue;
-    CommandHandler      main_handler{main_queue};
-    // std::thread         main_thread {[&main_handler]() {
-    //     main_handler.Worker();
-    // }};
-    ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadSafeQueue", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 0) {throw std::invalid_argument("ThreadSafeQueue expects ()");}
+    // регистрация фабрики для создания Store<ThreadSafeQueue>
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store.ThreadSafeQueue", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 0) {throw std::invalid_argument("Store.ThreadSafeQueue expects ()");}
+        return std::make_shared<Store<ThreadSafeQueue>>();
+    })->Execute();
+    // создание объекта Store<ThreadSafeQueue>
+    std::shared_ptr<Store<ThreadSafeQueue>> queue_store = ioc->resolve<std::shared_ptr<Store<ThreadSafeQueue>>>("Store.ThreadSafeQueue");
+    // регистрация методов Create/Get/Add для Store<ThreadSafeQueue>
+    RegisterStore<ThreadSafeQueue>(ioc, "ThreadSafeQueue", queue_store);
+
+    // регистрация фабрики для создания ThreadSafeQueue
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadSafeQueue", [](IoC& ioc, const Arg& arg){
+        // if (arg.size() != 0) {throw std::invalid_argument("ThreadSafeQueue expects ()");}
         return std::make_shared<ThreadSafeQueue>();
     })->Execute();
 
-    ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "CommandHandler", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 0) {throw std::invalid_argument("CommandHandler expects ()");}
-        return std::make_shared<CommandHandler>(*(ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("ThreadSafeQueue")));
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CommandHandler", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("CommandHandler expects (std::shared_ptr<ThreadSafeQueue>>)");}
+        std::shared_ptr<ThreadSafeQueue> queue = arg[0].Get<std::shared_ptr<ThreadSafeQueue>>();
+        // auto queue = ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("ThreadSafeQueue");
+        return std::make_shared<CommandHandler>(queue);
     })->Execute();
 
-    ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "Command.ThreadCommand", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 0) {throw std::invalid_argument("ThreadCommand expects ()");}
-        std::shared_ptr<CommandHandler> handler = ioc.resolve<std::shared_ptr<CommandHandler>>("CommandHandler");
-        return std::unique_ptr<ICommand>(std::make_unique<ThreadCommand>([&handler]() {
-        // return std::make_unique<ThreadCommand>([&handler]() {
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadCommand.CommandHandler", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("ThreadCommand.CommandHandler expects (std::shared_ptr<CommandHandler>)");}
+        std::shared_ptr<CommandHandler> handler = arg[0].Get<std::shared_ptr<CommandHandler>>();
+        return std::unique_ptr<ICommand>(std::make_unique<ThreadCommand>([handler]() {
             handler->Worker();
         }));
     })->Execute();
 
-    std::cout << "STEP 1" << std::endl;
-    ioc.resolve<std::unique_ptr<ICommand>>("Command.ThreadCommand")->Execute();
-    // main_queue.Push(ioc.resolve<std::unique_ptr<ICommand>>("Command.ThreadCommand"));
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoCSetScopeCommand", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 0) {throw std::invalid_argument("IoCSetScopeCommand expects ()");}
+        // std::shared_ptr<CommandHandler> handler = arg[0].Get<std::shared_ptr<CommandHandler>>();
+        return std::unique_ptr<ICommand>(std::make_unique<IoCSetScopeCommand>(ioc, ioc._scope));
+    })->Execute();
+}
+
+int main(int argc, char** argv)
+{
+    std::shared_ptr<IoC> ioc;
+
+    RegisterFactories(ioc);
+
+    // создание главного обработчика
+    auto main_queue = ioc->resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Create", "MainQueue");
+    auto main_handler = ioc->resolve<std::shared_ptr<CommandHandler>>("CommandHandler", main_queue);
+    main_queue->Push(ioc->resolve<std::unique_ptr<ICommand>>("ThreadCommand.CommandHandler", main_handler));
+    main_queue->Push(ioc->resolve<std::unique_ptr<ICommand>>("IoCSetScopeCommand"));
+
     std::cout << "STEP 2" << std::endl;
     // main_thread.join();
     std::cout << "STEP 3" << std::endl;
+    std::this_thread::sleep_for(1s);
+    std::cout << "STEP 4" << std::endl;
     return 0;
 }
