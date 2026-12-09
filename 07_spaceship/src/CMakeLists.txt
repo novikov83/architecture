@@ -26,7 +26,10 @@ target_include_directories(spaceship PRIVATE "${GENERATED_DIR}")
 add_dependencies(spaceship generate-adapters)
 
 # Protobuf: генерация message.pb.h/.pb.cc в каталог сборки
-find_package(Protobuf CONFIG REQUIRED)
+find_package(Protobuf CONFIG QUIET)
+if(NOT Protobuf_FOUND)
+    find_package(Protobuf REQUIRED)
+endif()
 protobuf_generate(LANGUAGE cpp OUT_VAR PROTO_SRCS PROTOS message.proto)
 target_sources(spaceship PRIVATE ${PROTO_SRCS})
 target_include_directories(spaceship PUBLIC "${CMAKE_CURRENT_BINARY_DIR}")
