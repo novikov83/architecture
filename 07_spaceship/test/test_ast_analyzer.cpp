@@ -30,7 +30,7 @@ TEST(AstAnalyzerTest, FindsOneClass)
 {
     // Проверка с одним интерфейсом
     auto classes = analyze_code(R"(
-        class IClass {
+        class __attribute__((annotate("adapter"))) IClass {
         public:
             virtual void setValue(int newValue) = 0;
             virtual int getValue() const = 0;
@@ -78,15 +78,15 @@ TEST(AstAnalyzerTest, FindsMultipleClasses)
 {
     // Проверка с несколькими интерфейсами
     auto classes = analyze_code(R"(
-        class IClassA {
+        class __attribute__((annotate("adapter"))) IClassA {
         public:
             virtual void setValue(int newValue) = 0;
         };
-        class IClassB {
+        class __attribute__((annotate("adapter"))) IClassB {
         public:
             virtual void setValue(int newValue) = 0;
         };
-        class IClassC {
+        class __attribute__((annotate("adapter"))) IClassC {
         public:
             virtual void setValue(int newValue) = 0;
         };
@@ -99,12 +99,62 @@ TEST(AstAnalyzerTest, FindsMultipleClasses)
     EXPECT_EQ(classes[2]._qualified_name, "IClassC");
 }
 
+TEST(AstAnalyzerTest, FindsOnlyMarkedClasses)
+{
+    // Проверка, что непомеченный интерфейс пропускается
+    auto classes = analyze_code(R"(
+        class __attribute__((annotate("adapter"))) IClassA {
+        public:
+            virtual void setValue(int newValue) = 0;
+        };
+        class IClassB {
+        public:
+            virtual void setValue(int newValue) = 0;
+        };
+        class __attribute__((annotate("adapter"))) IClassC {
+        public:
+            virtual void setValue(int newValue) = 0;
+        };
+    )");
+
+    EXPECT_EQ(classes.size(), 2);
+
+    EXPECT_EQ(classes[0]._qualified_name, "IClassA");
+    EXPECT_EQ(classes[1]._qualified_name, "IClassC");
+}
+
+TEST(AstAnalyzerTest, SkipsUnmarkedClass)
+{
+    // Проверка пропускания абстрактного класса без метки
+    auto classes = analyze_code(R"(
+        class IClass {
+        public:
+            virtual void setValue(int newValue) = 0;
+        };
+    )");
+
+    EXPECT_TRUE(classes.empty());
+}
+
+TEST(AstAnalyzerTest, SkipsClassWithOtherAnnotation)
+{
+    // Проверка пропускания класса с чужой аннотацией
+    auto classes = analyze_code(R"(
+        class __attribute__((annotate("other"))) IClass {
+        public:
+            virtual void setValue(int newValue) = 0;
+        };
+    )");
+
+    EXPECT_TRUE(classes.empty());
+}
+
 TEST(AstAnalyzerTest, FindsQualifiedClassNames)
 {
     // Проверка namespace
     auto classes = analyze_code(R"(
         namespace MyNamespace {
-            class IClass {
+            class __attribute__((annotate("adapter"))) IClass {
             public:
                 virtual void setValue(int newValue) = 0;
             };
@@ -154,7 +204,7 @@ TEST(AstAnalyzerTest, SkipsClassWithoutDefaultConstructor)
 {
     // Проверка пропускания абстрактного класса без конструктора по умолчанию
     auto classes = analyze_code(R"(
-        class IClass {
+        class __attribute__((annotate("adapter"))) IClass {
         public:
             IClass(int value);
             virtual void setValue(int newValue) = 0;
@@ -168,7 +218,7 @@ TEST(AstAnalyzerTest, FindsClassWithDefaultConstructor)
 {
     // Проверка абстрактного класса с конструктором по умолчанию
     auto classes = analyze_code(R"(
-        class IClass {
+        class __attribute__((annotate("adapter"))) IClass {
         public:
             IClass() = default;
             virtual void setValue(int newValue) = 0;

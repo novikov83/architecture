@@ -5,6 +5,7 @@
 #include "ioc.hpp"
 #include "thread.hpp"
 #include "store.hpp"
+#include "message.hpp"
 
 using namespace std::chrono_literals;
 
@@ -48,6 +49,26 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         }));
     })->Execute();
 
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "KafkaMessageSource", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 0) {throw std::invalid_argument("KafkaMessageSource expects ()");}
+        return std::shared_ptr<IMessageSource>(std::make_shared<KafkaMessageSource>());
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "RequestHandler", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 2) {throw std::invalid_argument("RequestHandler expects (std::shared_ptr<ThreadSafeQueue>, std::shared_ptr<IMessageSource>)");}
+        std::shared_ptr<ThreadSafeQueue> queue = arg[0].Get<std::shared_ptr<ThreadSafeQueue>>();
+        std::shared_ptr<IMessageSource> source = arg[1].Get<std::shared_ptr<IMessageSource>>();
+        return std::make_shared<RequestHandler>(queue, source);
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadCommand.RequestHandler", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("ThreadCommand.RequestHandler expects (std::shared_ptr<RequestHandler>)");}
+        std::shared_ptr<RequestHandler> handler = arg[0].Get<std::shared_ptr<RequestHandler>>();
+        return std::unique_ptr<ICommand>(std::make_unique<ThreadCommand>([handler]() {
+            handler->Worker();
+        }));
+    })->Execute();
+
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoCSetScopeCommand", [](IoC& ioc, const Arg& arg) {
         if (arg.size() != 0) {throw std::invalid_argument("IoCSetScopeCommand expects ()");}
         // std::shared_ptr<CommandHandler> handler = arg[0].Get<std::shared_ptr<CommandHandler>>();
@@ -64,8 +85,14 @@ int main(int argc, char** argv)
     // создание главного обработчика
     auto main_queue = ioc->resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Create", "MainQueue");
     auto main_handler = ioc->resolve<std::shared_ptr<CommandHandler>>("CommandHandler", main_queue);
-    main_queue->Push(ioc->resolve<std::unique_ptr<ICommand>>("ThreadCommand.CommandHandler", main_handler));
+    ioc->resolve<std::unique_ptr<ICommand>>("ThreadCommand.CommandHandler", main_handler)->Execute();
     main_queue->Push(ioc->resolve<std::unique_ptr<ICommand>>("IoCSetScopeCommand"));
+
+    // создание обработчика входящих запросов (Kafka) с отдельной очередью
+    auto request_queue = ioc->resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Create", "RequestQueue");
+    auto request_source = ioc->resolve<std::shared_ptr<IMessageSource>>("KafkaMessageSource");
+    auto request_handler = ioc->resolve<std::shared_ptr<RequestHandler>>("RequestHandler", request_queue, request_source);
+    main_queue->Push(ioc->resolve<std::unique_ptr<ICommand>>("ThreadCommand.RequestHandler", request_handler));
 
     std::cout << "STEP 2" << std::endl;
     // main_thread.join();

@@ -3,9 +3,10 @@
 #include "vector.hpp"
 #include "universal.hpp"
 #include "command.hpp"
+#include "adapter.hpp"
 
 // интерфейс для объекта, который в данный момент движется прямолинейно
-class IMoving {
+class ADAPTER_INTERFACE IMoving {
 public:
     virtual void    setLocation(const Point& p) = 0;
     virtual Point   getLocation() const = 0;
@@ -51,7 +52,7 @@ public:
 };
 
 // Тестовый интерфейс и тестовая реализация для генератора
-class IClass {
+class ADAPTER_INTERFACE IClass {
 public:
     virtual void    setValue(int newValue) = 0;
     virtual int     getValue() const = 0;

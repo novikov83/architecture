@@ -1,6 +1,7 @@
 #include "ast_analyzer.hpp"
 
 #include <clang/Basic/SourceManager.h>
+#include <clang/AST/Attr.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/PrettyPrinter.h>
 #include <clang/AST/Type.h>
@@ -34,6 +35,11 @@ bool AstAnalyzer::VisitCXXRecordDecl(clang::CXXRecordDecl* declaration)
 
     // Пропускаем не абстрактные классы
     if (!declaration->isAbstract()) {
+        return true;
+    }
+
+    // Пропускаем классы без метки ADAPTER_INTERFACE
+    if (!is_marked(declaration)) {
         return true;
     }
 
@@ -125,6 +131,17 @@ std::string AstAnalyzer::get_header_path(clang::SourceLocation location) const
     location = source_manager.getSpellingLoc(location);
 
     return source_manager.getFilename(location).str();
+}
+
+bool AstAnalyzer::is_marked(const clang::CXXRecordDecl* declaration) const
+{
+    for (const auto* attribute : declaration->specific_attrs<clang::AnnotateAttr>()) {
+        if (attribute->getAnnotation() == "adapter") {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 MethodInfo AstAnalyzer::parse_method(const clang::CXXMethodDecl* method) const
