@@ -232,3 +232,23 @@ public:
         _handler.SoftStop();
     }
 };
+
+// команда создания игры: очередь игры сохраняется в стор по id,
+// в ней первой стоит создание скоупа потока, затем поток запускается через главную очередь
+class CreateGameCommand: public ICommand {
+    IoC&                                _ioc;
+    std::shared_ptr<Scope>              _global;
+    std::string                         _id;
+public:
+    CreateGameCommand(IoC& ioc, std::shared_ptr<Scope> global, std::string id):
+    _ioc(ioc), _global(std::move(global)), _id(std::move(id)) {}
+
+    void Execute() override {
+        auto main_queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue");
+        auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Create", _id);
+        auto handler = _ioc.resolve<std::shared_ptr<CommandHandler>>("CommandHandler", queue);
+        queue->Push(std::make_unique<IoCNewThreadScopeCommand>(_ioc, _global));
+        main_queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("ThreadCommand.CommandHandler", handler));
+    }
+    ~CreateGameCommand() override = default;
+};

@@ -106,6 +106,12 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         // std::shared_ptr<CommandHandler> handler = arg[0].Get<std::shared_ptr<CommandHandler>>();
         return std::unique_ptr<ICommand>(std::make_unique<IoCSetScopeCommand>(ioc, ioc._scope));
     })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CreateGameCommand", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 1) {throw std::invalid_argument("CreateGameCommand expects (std::string id)");}
+        std::shared_ptr<Scope> global = ioc._scope;
+        return std::unique_ptr<ICommand>(std::make_unique<CreateGameCommand>(ioc, global, arg[0].Get<std::string>()));
+    })->Execute();
 }
 
 int main(int argc, char** argv)
