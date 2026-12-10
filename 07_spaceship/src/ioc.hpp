@@ -263,3 +263,17 @@ public:
     ~IoCSetScopeCommand() override = default;
 };
 
+// Команда для создания Скоупа потока: новый Скоуп является потомком глобального
+class IoCNewThreadScopeCommand: public ICommand {
+    IoC&                    _ioc;
+    std::shared_ptr<Scope>  _global;
+public:
+    IoCNewThreadScopeCommand(IoC& ioc, std::shared_ptr<Scope> global):
+    _ioc(ioc), _global(global) {}
+
+    void Execute() override {
+        _ioc._scope = std::make_shared<Scope>(_global);
+    };
+    ~IoCNewThreadScopeCommand() override = default;
+};
+

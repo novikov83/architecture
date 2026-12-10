@@ -141,6 +141,15 @@ TEST_F(IoCTest, IoC_SetScope_1)
     EXPECT_EQ(_ioc._scope->_parent, _root_scope);
 }
 
+// Проверка, что Скоуп потока создается потомком глобального Скоупа
+TEST_F(IoCTest, IoC_NewThreadScope_1)
+{
+    IoCNewThreadScopeCommand(_ioc, _root_scope).Execute();
+
+    EXPECT_EQ(_ioc._scope->_factory.size(), 0);
+    EXPECT_EQ(_ioc._scope->_parent, _root_scope);
+}
+
 // Проверка получения текущего Скоупа
 TEST_F(IoCTest, IoC_GetScope_1)
 {

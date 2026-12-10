@@ -2,6 +2,7 @@
 
 #include <message.pb.h>
 #include <thread.hpp>
+#include <store.hpp>
 #include <chrono>
 #include <deque>
 #include <future>
@@ -50,11 +51,11 @@ protected:
         }
     };
 
-    static std::string ValidPayload(const std::string& item_id) {
+    static std::string ValidPayload(const std::string& item_id, const std::string& operation_id = "op-1") {
         spaceship::proto::Message message;
         message.set_game_id("game-1");
         message.set_item_id(item_id);
-        message.set_operation_id("op-1");
+        message.set_operation_id(operation_id);
         std::string data;
         EXPECT_TRUE(message.SerializeToString(&data));
         return data;
@@ -62,16 +63,41 @@ protected:
 
     std::vector<std::string>                _events;
     std::shared_ptr<ThreadSafeQueue>        _queue = std::make_shared<ThreadSafeQueue>();
+    std::shared_ptr<ThreadSafeQueue>        _main_queue = std::make_shared<ThreadSafeQueue>();
     std::shared_ptr<FakeMessageSource>      _source = std::make_shared<FakeMessageSource>(_events);
-    RequestHandler                          _handler{_queue, _source};
+    std::shared_ptr<Scope>                  _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> IoCValue {
+        if (arg.size() != 2) {throw std::invalid_argument("IoC.Register expects (std::string key, factory)");}
+        return std::shared_ptr<ICommand>(std::make_shared<IoCRegisterCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<Factory>()));
+    });
+    std::shared_ptr<IoC>                    _ioc = std::make_shared<IoC>(_root_scope);
+    std::shared_ptr<Store<ThreadSafeQueue>> _queue_store = std::make_shared<Store<ThreadSafeQueue>>();
+    std::shared_ptr<Store<UniversalItem>>   _item_store = std::make_shared<Store<UniversalItem>>();
+    std::unique_ptr<RequestHandler>         _handler;
     std::promise<void>                      _finished;
     std::future<void>                       _done = _finished.get_future();
     std::thread                             _thread;
 
+    void SetUp() override {
+        RegisterStore<ThreadSafeQueue>(_ioc, "ThreadSafeQueue", _queue_store);
+        RegisterStore<UniversalItem>(_ioc, "UniversalItem", _item_store);
+        _queue_store->Add("MainQueue", _main_queue);
+
+        auto operations = std::make_shared<OperationMap>(OperationMap{{"op-1", "TestOperation"}});
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Operations", [operations](IoC&, const Arg&) {
+            return operations;
+        })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "TestOperation", [this](IoC&, const Arg&) {
+            return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "operation"));
+        })->Execute();
+
+        _handler = std::make_unique<RequestHandler>(*_ioc, _queue, _source);
+    }
+
     // запуск обработчика в отдельном потоке
     void StartWorker() {
         _thread = std::thread([this]() {
-            _handler.Worker();
+            IoCNewThreadScopeCommand(*_ioc, _root_scope).Execute();
+            _handler->Worker();
             _finished.set_value();
         });
     }
@@ -79,7 +105,7 @@ protected:
         return _done.wait_for(timeout) == std::future_status::ready;
     }
     void TearDown() override {
-        _handler.HardStop();
+        _handler->HardStop();
         if (_thread.joinable()) {
             _thread.join();
         }
@@ -93,7 +119,7 @@ TEST_F(RequestHandlerTest, KafkaFirstThenOneCommandPerCycle)
     _source->AddPayload(ValidPayload("ship-2"));
     _queue->Push(std::make_unique<RecordCommand>(_events, "cmd 1"));
     _queue->Push(std::make_unique<RecordCommand>(_events, "cmd 2"));
-    _handler.SoftStop();
+    _handler->SoftStop();
 
     StartWorker();
 
@@ -106,12 +132,56 @@ TEST_F(RequestHandlerTest, BrokenMessageIsCommittedAndSkipped)
 {
     _source->AddPayload(std::string("\x0f", 1));
     _queue->Push(std::make_unique<RecordCommand>(_events, "cmd 1"));
-    _handler.SoftStop();
+    _handler->SoftStop();
 
     StartWorker();
 
     EXPECT_TRUE(WaitFinished(1s));
     EXPECT_EQ(_events, (std::vector<std::string>{"commit", "cmd 1"}));
+}
+
+// команда операции создается через IoC и кладется в главный обработчик, а не в очередь запросов
+TEST_F(RequestHandlerTest, OperationCommandGoesToMainQueue)
+{
+    _item_store->Add("ship-1", std::make_shared<UniversalItem>());
+    _source->AddPayload(ValidPayload("ship-1"));
+    _handler->SoftStop();
+
+    StartWorker();
+
+    EXPECT_TRUE(WaitFinished(1s));
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+    ASSERT_EQ(_main_queue->Size(), 1u);
+
+    _main_queue->TryPop(0ms)->Execute();
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit", "operation"}));
+}
+
+// неизвестная операция: сообщение коммитится и пропускается, команда не создается
+TEST_F(RequestHandlerTest, UnknownOperationIsSkipped)
+{
+    _item_store->Add("ship-1", std::make_shared<UniversalItem>());
+    _source->AddPayload(ValidPayload("ship-1", "unknown"));
+    _handler->SoftStop();
+
+    StartWorker();
+
+    EXPECT_TRUE(WaitFinished(1s));
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+    EXPECT_EQ(_main_queue->Size(), 0u);
+}
+
+// объект не найден в сторе: сообщение коммитится и пропускается, команда не создается
+TEST_F(RequestHandlerTest, MissingItemIsSkipped)
+{
+    _source->AddPayload(ValidPayload("ship-404"));
+    _handler->SoftStop();
+
+    StartWorker();
+
+    EXPECT_TRUE(WaitFinished(1s));
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+    EXPECT_EQ(_main_queue->Size(), 0u);
 }
 
 // soft stop: читаются все сообщения и команды, поток завершается только когда обе очереди пусты
@@ -121,7 +191,7 @@ TEST_F(RequestHandlerTest, SoftStopDrainsKafkaAndQueue)
     _source->AddPayload(ValidPayload("ship-2"));
     _source->AddPayload(ValidPayload("ship-3"));
     _queue->Push(std::make_unique<RecordCommand>(_events, "cmd 1"));
-    _handler.SoftStop();
+    _handler->SoftStop();
 
     StartWorker();
 
@@ -133,7 +203,7 @@ TEST_F(RequestHandlerTest, SoftStopDrainsKafkaAndQueue)
 TEST_F(RequestHandlerTest, HardStopSkipsQueuedCommands)
 {
     _source->AddPayload(ValidPayload("ship-1"));
-    _queue->Push(std::make_unique<HardStopCommand>(_handler));
+    _queue->Push(std::make_unique<HardStopCommand>(*_handler));
     _queue->Push(std::make_unique<RecordCommand>(_events, "cmd 1"));
 
     StartWorker();
@@ -147,7 +217,7 @@ TEST_F(RequestHandlerTest, HardStopWakesIdleWorker)
 {
     StartWorker();
 
-    _handler.HardStop();
+    _handler->HardStop();
 
     EXPECT_TRUE(WaitFinished(1s));
 }
@@ -157,7 +227,7 @@ TEST_F(RequestHandlerTest, SoftStopWakesIdleWorker)
 {
     StartWorker();
 
-    _handler.SoftStop();
+    _handler->SoftStop();
 
     EXPECT_TRUE(WaitFinished(1s));
 }

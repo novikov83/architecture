@@ -50,4 +50,6 @@ endif()
 # Сервер игры
 add_executable(server server.cpp)
 target_link_libraries(server PRIVATE spaceship)
+target_include_directories(server PRIVATE "${GENERATED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
+add_dependencies(server generate-adapters)
 target_compile_features(server PUBLIC cxx_std_20)

@@ -1,9 +1,25 @@
 #include "thread.hpp"
 
+#include <iostream>
+
 #include <message.pb.h>
 
-void RequestHandler::HandleMessage(const spaceship::proto::Message&)
+void RequestHandler::HandleMessage(const spaceship::proto::Message& message)
 {
+    auto operation = _operations->find(message.operation_id());
+    if (operation == _operations->end()) {
+        std::cerr << "Unknown operation '" << message.operation_id() << "', message skipped" << std::endl;
+        return;
+    }
+
+    try {
+        auto item = _ioc.resolve<std::shared_ptr<UniversalItem>>("Store.UniversalItem.Get", message.item_id());
+        auto command = _ioc.resolve<std::unique_ptr<ICommand>>(operation->second, item, message);
+        _main_queue->Push(std::move(command));
+    }
+    catch (const std::exception& ex) {
+        std::cerr << "Message for item '" << message.item_id() << "' skipped: " << ex.what() << std::endl;
+    }
 }
 
 void RequestHandler::Worker()

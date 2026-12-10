@@ -6,6 +6,9 @@
 #include "thread.hpp"
 #include "store.hpp"
 #include "message.hpp"
+#include "move.hpp"
+#include "generated.hpp"
+#include "register.hpp"
 
 using namespace std::chrono_literals;
 
@@ -27,6 +30,14 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     std::shared_ptr<Store<ThreadSafeQueue>> queue_store = ioc->resolve<std::shared_ptr<Store<ThreadSafeQueue>>>("Store.ThreadSafeQueue");
     // регистрация методов Create/Get/Add для Store<ThreadSafeQueue>
     RegisterStore<ThreadSafeQueue>(ioc, "ThreadSafeQueue", queue_store);
+
+    // регистрация фабрики для создания Store<UniversalItem> и хранилища объектов, с которыми работают операции из Kafka
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store.UniversalItem", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 0) {throw std::invalid_argument("Store.UniversalItem expects ()");}
+        return std::make_shared<Store<UniversalItem>>();
+    })->Execute();
+    std::shared_ptr<Store<UniversalItem>> item_store = ioc->resolve<std::shared_ptr<Store<UniversalItem>>>("Store.UniversalItem");
+    RegisterStore<UniversalItem>(ioc, "UniversalItem", item_store);
 
     // регистрация фабрики для создания ThreadSafeQueue
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadSafeQueue", [](IoC& ioc, const Arg& arg){
@@ -58,13 +69,34 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         if (arg.size() != 2) {throw std::invalid_argument("RequestHandler expects (std::shared_ptr<ThreadSafeQueue>, std::shared_ptr<IMessageSource>)");}
         std::shared_ptr<ThreadSafeQueue> queue = arg[0].Get<std::shared_ptr<ThreadSafeQueue>>();
         std::shared_ptr<IMessageSource> source = arg[1].Get<std::shared_ptr<IMessageSource>>();
-        return std::make_shared<RequestHandler>(queue, source);
+        return std::make_shared<RequestHandler>(ioc, queue, source);
+    })->Execute();
+
+    // соответствие короткого имени операции из Kafka и ключа фабрики команды в IoC
+    auto operations = std::make_shared<OperationMap>(OperationMap{{"move", "MoveCommand"}});
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Operations", [operations](IoC&, const Arg& arg){
+        if (arg.size() != 0) {throw std::invalid_argument("Operations expects ()");}
+        return operations;
+    })->Execute();
+
+    // генерированные адаптеры интерфейсов, например "Adapter.IMoving"
+    RegisterAdapters(*ioc);
+
+    // команда движения создается для объекта из стора, адаптер IMoving создается через IoC
+    // используется MoveCommand2: MoveCommand хранит ссылку на адаптер, который нельзя вернуть из фабрики
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveCommand", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 2) {throw std::invalid_argument("MoveCommand expects (std::shared_ptr<UniversalItem>, spaceship::proto::Message)");}
+        std::shared_ptr<UniversalItem> item = arg[0].Get<std::shared_ptr<UniversalItem>>();
+        std::shared_ptr<IMoving> adapter = ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), item.get());
+        return std::unique_ptr<ICommand>(std::make_unique<MoveCommand2>(adapter));
     })->Execute();
 
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadCommand.RequestHandler", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("ThreadCommand.RequestHandler expects (std::shared_ptr<RequestHandler>)");}
         std::shared_ptr<RequestHandler> handler = arg[0].Get<std::shared_ptr<RequestHandler>>();
-        return std::unique_ptr<ICommand>(std::make_unique<ThreadCommand>([handler]() {
+        std::shared_ptr<Scope> global = ioc._scope;
+        return std::unique_ptr<ICommand>(std::make_unique<ThreadCommand>([handler, global, &ioc]() {
+            IoCNewThreadScopeCommand(ioc, global).Execute();
             handler->Worker();
         }));
     })->Execute();

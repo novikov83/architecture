@@ -6,10 +6,14 @@
 #include <mutex>
 #include <condition_variable>
 #include <functional>
+#include <map>
+#include <string>
 
 #include "command.hpp"
 #include "handler.hpp"
+#include "ioc.hpp"
 #include "message.hpp"
+#include "universal.hpp"
 
 namespace spaceship::proto {
     class Message;
@@ -186,17 +190,27 @@ public:
     };
 };
 
+// короткое имя операции из сообщения -> ключ фабрики команды в IoC
+using OperationMap = std::map<std::string, std::string>;
+
 // обработчик внешних запросов (входящая очередь Kafka)
 class RequestHandler: public IHandler
 {
-    std::shared_ptr<IMessageSource> _source;
+    IoC&                                    _ioc;
+    std::shared_ptr<IMessageSource>         _source;
+    std::shared_ptr<ThreadSafeQueue>        _main_queue;
+    std::shared_ptr<OperationMap>           _operations;
 
-    // команда из сообщения будет создаваться здесь
+    // команда из сообщения создается через IoC и кладется в главный обработчик
     void HandleMessage(const spaceship::proto::Message& message);
 
 public:
-    RequestHandler(std::shared_ptr<ThreadSafeQueue> queue, std::shared_ptr<IMessageSource> source):
-        IHandler(std::move(queue)), _source(std::move(source)) {}
+    RequestHandler(IoC& ioc, std::shared_ptr<ThreadSafeQueue> queue, std::shared_ptr<IMessageSource> source):
+        IHandler(std::move(queue)),
+        _ioc(ioc),
+        _source(std::move(source)),
+        _main_queue(ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue")),
+        _operations(ioc.resolve<std::shared_ptr<OperationMap>>("Operations")) {}
 
     void Worker() override;
 };
