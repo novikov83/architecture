@@ -15,6 +15,7 @@ set(TESTS
     test_ioc_value
     test_store
     test_adapter
+    test_has_location
     test_thread
     test_request_handler
     test_protobuf
@@ -39,6 +40,9 @@ message(STATUS "GENERATED_DIR: ${GENERATED_DIR}")
 
 target_include_directories(test_adapter PRIVATE "${GENERATED_DIR}")
 add_dependencies(test_adapter generate-adapters)
+
+target_include_directories(test_has_location PRIVATE "${GENERATED_DIR}")
+add_dependencies(test_has_location generate-adapters)
 
 # Тесты генератора
 find_package(LLVM REQUIRED CONFIG)

@@ -7,6 +7,7 @@
 #include "store.hpp"
 #include "message.hpp"
 #include "move.hpp"
+#include "spaceship.hpp"
 #include "generated.hpp"
 #include "register.hpp"
 
@@ -73,7 +74,7 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     })->Execute();
 
     // соответствие короткого имени операции из Kafka и ключа фабрики команды в IoC
-    auto operations = std::make_shared<OperationMap>(OperationMap{{"move", "MoveCommand"}, {"create_game", "CreateGameCommand"}});
+    auto operations = std::make_shared<OperationMap>(OperationMap{{"move", "MoveCommand"}, {"create_game", "CreateGameCommand"}, {"create_ship", "CreateShipCommand"}});
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Operations", [operations](IoC&, const Arg& arg){
         if (arg.size() != 0) {throw std::invalid_argument("Operations expects ()");}
         return operations;
@@ -88,6 +89,8 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     RegisterAdapters(*ioc);
     // методы UniversalItem.IMoving.*, которые вызывает адаптер IMoving
     RegisterMovingItemCommands(*ioc);
+    // методы UniversalItem.IHasLocation.*, которые вызывает адаптер IHasLocation
+    RegisterHasLocationCommands(*ioc);
 
     // адаптер IMoving для объекта из стора создает InterpreterCommand через IoC и передает сюда
     // используется MoveCommand2: MoveCommand хранит ссылку на адаптер, который нельзя вернуть из фабрики
@@ -123,6 +126,22 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextGameId", [next_game_id](IoC& ioc, const Arg& arg) {
         if (arg.size() != 0) {throw std::invalid_argument("CreateGameCommand expects ()");}
         return ++(*next_game_id);
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SpaceShip", [](IoC&, const Arg& arg) {
+        if (arg.size() != 0) {throw std::invalid_argument("SpaceShip expects ()");}
+        return std::shared_ptr<UniversalItem>(std::make_shared<SpaceShip>());
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CreateShipCommand", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 2) {throw std::invalid_argument("CreateShipCommand expects (std::string id, Point location)");}
+        return std::unique_ptr<ICommand>(std::make_unique<CreateShipCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<Point>()));
+    })->Execute();
+
+    std::shared_ptr<int> next_ship_id = std::make_shared<int>(0);
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextShipId", [next_ship_id](IoC&, const Arg& arg) {
+        if (arg.size() != 0) {throw std::invalid_argument("NextShipId expects ()");}
+        return ++(*next_ship_id);
     })->Execute();
 
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoCNewThreadScopeCommand", [](IoC& ioc, const Arg& arg) {

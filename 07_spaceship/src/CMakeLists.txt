@@ -4,6 +4,7 @@ add_library(spaceship SHARED
     point.cpp point.hpp
     universal.hpp
     move.cpp move.hpp
+    has_location.cpp has_location.hpp
     rotate.cpp rotate.hpp
     spaceship.hpp
     command.hpp

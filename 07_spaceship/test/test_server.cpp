@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <string>
+#include <thread>
 
 #include <message.pb.h>
 
@@ -42,6 +43,17 @@ protected:
         };
     }
 
+    // отправка запроса в топик для входящих сообщений
+    void Send(const spaceship::proto::RequestMessage& request_message)
+    {
+        std::string value;
+        ASSERT_TRUE(request_message.SerializeToString(&value));
+
+        cppkafka::Producer producer(ProducerConfig());
+        producer.produce(cppkafka::MessageBuilder(_topic_in).key(_key).payload(value));
+        producer.flush(10s);
+    }
+
     // проверка доступности брокера перед каждым тестом
     void SetUp() override
     {
@@ -63,12 +75,27 @@ TEST_F(ServerTest, CreateGame)
     spaceship::proto::RequestMessage request_message;
     request_message.set_operation_id("create_game");
     request_message.set_queue_id(_topic_out);
-    std::string value;
-    ASSERT_TRUE(request_message.SerializeToString(&value));
 
-    cppkafka::Producer producer(ProducerConfig());
+    Send(request_message);
+}
 
-    producer.produce(cppkafka::MessageBuilder(_topic_in).key(_key).payload(value));
-    producer.flush(10s);
+// создание игры и корабля с координатами (12, 5)
+// id корабля выдает server, id игры для свежего server - "1"; результат смотрим в логе server
+TEST_F(ServerTest, CreateShip)
+{
+    spaceship::proto::RequestMessage create_game;
+    create_game.set_operation_id("create_game");
+    create_game.set_queue_id(_topic_out);
+    Send(create_game);
 
+    // пауза, чтобы server создал очередь игры до обработки create_ship
+    // std::this_thread::sleep_for(1s);
+
+    spaceship::proto::RequestMessage create_ship;
+    create_ship.set_operation_id("create_ship");
+    create_ship.set_game_id("1");
+    create_ship.set_queue_id(_topic_out);
+    (*create_ship.mutable_arguments())["x"].set_int32_value(12);
+    (*create_ship.mutable_arguments())["y"].set_int32_value(5);
+    Send(create_ship);
 }

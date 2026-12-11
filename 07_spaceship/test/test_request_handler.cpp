@@ -69,6 +69,20 @@ protected:
         return data;
     }
 
+    // create_ship с координатами (3, 4) в игре game-1
+    static std::string ShipPayload(bool with_game_id = true, bool with_coordinates = true) {
+        spaceship::proto::RequestMessage message;
+        message.set_operation_id("create_ship");
+        if (with_game_id) {message.set_game_id("game-1");}
+        if (with_coordinates) {
+            (*message.mutable_arguments())["x"].set_int32_value(3);
+            (*message.mutable_arguments())["y"].set_int32_value(4);
+        }
+        std::string data;
+        EXPECT_TRUE(message.SerializeToString(&data));
+        return data;
+    }
+
     std::vector<std::string>                _events;
     std::shared_ptr<ThreadSafeQueue>        _queue = std::make_shared<ThreadSafeQueue>();
     std::shared_ptr<ThreadSafeQueue>        _main_queue = std::make_shared<ThreadSafeQueue>();
@@ -91,7 +105,7 @@ protected:
         RegisterStore<UniversalItem>(_ioc, "UniversalItem", _item_store);
         _queue_store->Add("MainQueue", _main_queue);
 
-        auto operations = std::make_shared<OperationMap>(OperationMap{{"op-1", "MoveCommand"}, {"create_game", "CreateGameCommand"}});
+        auto operations = std::make_shared<OperationMap>(OperationMap{{"op-1", "MoveCommand"}, {"create_game", "CreateGameCommand"}, {"create_ship", "CreateShipCommand"}});
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Operations", [operations](IoC&, const Arg&) {
             return operations;
         })->Execute();
@@ -108,6 +122,15 @@ protected:
         auto next_game_id = std::make_shared<int>(0);
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextGameId", [next_game_id](IoC&, const Arg&) {
             return ++(*next_game_id);
+        })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CreateShipCommand", [this](IoC&, const Arg& arg) {
+            Point location = arg[1].Get<Point>();
+            return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "create ship " + arg[0].Get<std::string>()
+                + " " + std::to_string(location.getX()) + " " + std::to_string(location.getY())));
+        })->Execute();
+        auto next_ship_id = std::make_shared<int>(0);
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextShipId", [next_ship_id](IoC&, const Arg&) {
+            return ++(*next_ship_id);
         })->Execute();
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "InterpreterCommand", [](IoC& ioc, const Arg& arg) {
             return std::unique_ptr<ICommand>(std::make_unique<InterpreterCommand>(ioc, arg[0].Get<spaceship::proto::RequestMessage>()));
@@ -284,4 +307,56 @@ TEST_F(RequestHandlerTest, SoftStopWakesIdleWorker)
     _handler->SoftStop();
 
     EXPECT_TRUE(WaitFinished(1s));
+}
+
+// create_ship идет в очередь игры, а не в главную: команда создания выполняется в потоке игры
+TEST_F(RequestHandlerTest, CreateShipGoesToGameQueue)
+{
+    auto game_queue = std::make_shared<ThreadSafeQueue>();
+    _queue_store->Add("GameQueuegame-1", game_queue);
+    _source->AddPayload(ShipPayload());
+    _handler->SoftStop();
+
+    StartWorker();
+
+    EXPECT_TRUE(WaitFinished(1s));
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+    ASSERT_EQ(_main_queue->Size(), 1u);
+
+    _main_queue->TryPop(0ms)->Execute();
+    ASSERT_EQ(game_queue->Size(), 1u);
+    EXPECT_EQ(_main_queue->Size(), 0u);
+
+    game_queue->TryPop(0ms)->Execute();
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit", "create ship 1 3 4"}));
+}
+
+// create_ship без game_id: интерпретатор в главной очереди бросает исключение, команда не создается
+TEST_F(RequestHandlerTest, CreateShipWithoutGameIdIsSkipped)
+{
+    _source->AddPayload(ShipPayload(false));
+    _handler->SoftStop();
+
+    StartWorker();
+
+    EXPECT_TRUE(WaitFinished(1s));
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+    ASSERT_EQ(_main_queue->Size(), 1u);
+    EXPECT_THROW(_main_queue->TryPop(0ms)->Execute(), CommandException);
+    EXPECT_EQ(_main_queue->Size(), 0u);
+}
+
+// create_ship без координат: интерпретатор в главной очереди бросает исключение, команда не создается
+TEST_F(RequestHandlerTest, CreateShipWithoutCoordinatesIsSkipped)
+{
+    _source->AddPayload(ShipPayload(true, false));
+    _handler->SoftStop();
+
+    StartWorker();
+
+    EXPECT_TRUE(WaitFinished(1s));
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+    ASSERT_EQ(_main_queue->Size(), 1u);
+    EXPECT_THROW(_main_queue->TryPop(0ms)->Execute(), CommandException);
+    EXPECT_EQ(_main_queue->Size(), 0u);
 }

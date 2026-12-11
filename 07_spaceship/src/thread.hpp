@@ -17,6 +17,7 @@
 #include "ioc.hpp"
 #include "message.hpp"
 #include "universal.hpp"
+#include "has_location.hpp"
 
 namespace spaceship::proto {
     class RequestMessage;
@@ -265,4 +266,18 @@ public:
         std::cout << "GAME with '" + _id + "' created" << std::endl;
     }
     ~CreateGameCommand() override = default;
+};
+
+// команда создания корабля: объект создается через фабрику SpaceShip, координаты задаются через адаптер IHasLocation,
+// объект сохраняется в сторе по id. Выполняется в потоке игры
+class CreateShipCommand: public ICommand {
+    IoC&                _ioc;
+    std::string         _id;
+    Point               _location;
+public:
+    CreateShipCommand(IoC& ioc, std::string id, Point location):
+    _ioc(ioc), _id(std::move(id)), _location(location) {}
+
+    void Execute() override;
+    ~CreateShipCommand() override = default;
 };
