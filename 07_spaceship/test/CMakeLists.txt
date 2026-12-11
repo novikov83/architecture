@@ -78,6 +78,17 @@ if(CppKafka_FOUND)
         target_link_directories(test_broker PRIVATE "${RDKAFKA_LIB_DIR}")
     endif()
     gtest_discover_tests(test_broker)
+
+    # TEST_SERVER
+    add_executable(test_server test_server.cpp)
+    target_include_directories(test_server PRIVATE ../src)
+    target_link_libraries(test_server PRIVATE spaceship CppKafka::cppkafka GTest::gmock_main)
+    target_compile_features(test_server PUBLIC cxx_std_20)
+
+    if(RDKAFKA_LOCATION)
+        get_filename_component(RDKAFKA_LIB_DIR "${RDKAFKA_LOCATION}" DIRECTORY)
+        target_link_directories(test_server PRIVATE "${RDKAFKA_LIB_DIR}")
+    endif()
 else()
     message(STATUS "CppKafka not found: test_broker is disabled")
 endif()

@@ -18,7 +18,7 @@ public:
             { "auto.offset.reset", "earliest" },
         })
     {
-        _consumer.subscribe({"spaceship.messages"});
+        _consumer.subscribe({"spaceship_in"});
     }
 
     std::optional<std::string> Poll(std::chrono::milliseconds timeout)

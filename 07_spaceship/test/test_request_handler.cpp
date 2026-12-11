@@ -52,7 +52,7 @@ protected:
     };
 
     static std::string ValidPayload(const std::string& item_id, const std::string& operation_id = "op-1") {
-        spaceship::proto::Message message;
+        spaceship::proto::RequestMessage message;
         message.set_game_id("game-1");
         message.set_item_id(item_id);
         message.set_operation_id(operation_id);
@@ -82,12 +82,22 @@ protected:
         RegisterStore<UniversalItem>(_ioc, "UniversalItem", _item_store);
         _queue_store->Add("MainQueue", _main_queue);
 
-        auto operations = std::make_shared<OperationMap>(OperationMap{{"op-1", "TestOperation"}});
+        auto operations = std::make_shared<OperationMap>(OperationMap{{"op-1", "MoveCommand"}, {"create_game", "CreateGameCommand"}});
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Operations", [operations](IoC&, const Arg&) {
             return operations;
         })->Execute();
-        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "TestOperation", [this](IoC&, const Arg&) {
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveCommand", [this](IoC&, const Arg&) {
             return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "operation"));
+        })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CreateGameCommand", [this](IoC&, const Arg& arg) {
+            return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "create " + arg[0].Get<std::string>()));
+        })->Execute();
+        auto next_game_id = std::make_shared<int>(0);
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextGameId", [next_game_id](IoC&, const Arg&) {
+            return ++(*next_game_id);
+        })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "InterpreterCommand", [](IoC& ioc, const Arg& arg) {
+            return std::unique_ptr<ICommand>(std::make_unique<InterpreterCommand>(ioc, arg[0].Get<spaceship::proto::RequestMessage>()));
         })->Execute();
 
         _handler = std::make_unique<RequestHandler>(*_ioc, _queue, _source);
@@ -140,9 +150,11 @@ TEST_F(RequestHandlerTest, BrokenMessageIsCommittedAndSkipped)
     EXPECT_EQ(_events, (std::vector<std::string>{"commit", "cmd 1"}));
 }
 
-// команда операции создается через IoC и кладется в главный обработчик, а не в очередь запросов
-TEST_F(RequestHandlerTest, OperationCommandGoesToMainQueue)
+// интерпретатор кладется в главную очередь, там он создает команду операции с аргументами и кладет ее в очередь игры
+TEST_F(RequestHandlerTest, OperationCommandGoesToGameQueue)
 {
+    auto game_queue = std::make_shared<ThreadSafeQueue>();
+    _queue_store->Add("GameQueuegame-1", game_queue);
     _item_store->Add("ship-1", std::make_shared<UniversalItem>());
     _source->AddPayload(ValidPayload("ship-1"));
     _handler->SoftStop();
@@ -154,10 +166,15 @@ TEST_F(RequestHandlerTest, OperationCommandGoesToMainQueue)
     ASSERT_EQ(_main_queue->Size(), 1u);
 
     _main_queue->TryPop(0ms)->Execute();
+    ASSERT_EQ(game_queue->Size(), 1u);
+    EXPECT_EQ(_main_queue->Size(), 0u);
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+
+    game_queue->TryPop(0ms)->Execute();
     EXPECT_EQ(_events, (std::vector<std::string>{"commit", "operation"}));
 }
 
-// неизвестная операция: сообщение коммитится и пропускается, команда не создается
+// неизвестная операция: сообщение коммитится, интерпретатор в главной очереди бросает исключение, команда не создается
 TEST_F(RequestHandlerTest, UnknownOperationIsSkipped)
 {
     _item_store->Add("ship-1", std::make_shared<UniversalItem>());
@@ -168,10 +185,11 @@ TEST_F(RequestHandlerTest, UnknownOperationIsSkipped)
 
     EXPECT_TRUE(WaitFinished(1s));
     EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
-    EXPECT_EQ(_main_queue->Size(), 0u);
+    ASSERT_EQ(_main_queue->Size(), 1u);
+    EXPECT_THROW(_main_queue->TryPop(0ms)->Execute(), CommandException);
 }
 
-// объект не найден в сторе: сообщение коммитится и пропускается, команда не создается
+// объект не найден в сторе: интерпретатор в главной очереди бросает исключение, команда не создается
 TEST_F(RequestHandlerTest, MissingItemIsSkipped)
 {
     _source->AddPayload(ValidPayload("ship-404"));
@@ -181,7 +199,28 @@ TEST_F(RequestHandlerTest, MissingItemIsSkipped)
 
     EXPECT_TRUE(WaitFinished(1s));
     EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+    ASSERT_EQ(_main_queue->Size(), 1u);
+    EXPECT_THROW(_main_queue->TryPop(0ms)->Execute(), std::out_of_range);
     EXPECT_EQ(_main_queue->Size(), 0u);
+}
+
+// create_game не требует объекта в сторе: интерпретатор берет id игры из NextGameId и передает его в CreateGameCommand
+TEST_F(RequestHandlerTest, CreateGameGoesToMainQueue)
+{
+    _source->AddPayload(ValidPayload("", "create_game"));
+    _handler->SoftStop();
+
+    StartWorker();
+
+    EXPECT_TRUE(WaitFinished(1s));
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+    ASSERT_EQ(_main_queue->Size(), 1u);
+
+    _main_queue->TryPop(0ms)->Execute();
+    ASSERT_EQ(_main_queue->Size(), 1u);
+
+    _main_queue->TryPop(0ms)->Execute();
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit", "create 1"}));
 }
 
 // soft stop: читаются все сообщения и команды, поток завершается только когда обе очереди пусты

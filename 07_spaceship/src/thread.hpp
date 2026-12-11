@@ -8,6 +8,9 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <iostream>
+
+#include <message.pb.h>
 
 #include "command.hpp"
 #include "handler.hpp"
@@ -16,7 +19,7 @@
 #include "universal.hpp"
 
 namespace spaceship::proto {
-    class Message;
+    class RequestMessage;
 }
 
 // потокобезопасная очередь комманд
@@ -181,6 +184,7 @@ public:
                 command->Execute();
             }
             catch (const std::exception& ex) {
+                std::cout << "EXCEPTION: " << ex.what() << std::endl;
                 auto new_command = _exception_handler.Handle(std::move(command), ex);
                 if (new_command) {
                     _queue->Push(std::move(new_command));
@@ -193,24 +197,57 @@ public:
 // короткое имя операции из сообщения -> ключ фабрики команды в IoC
 using OperationMap = std::map<std::string, std::string>;
 
+// интерпретатор: по операции из сообщения собирает аргументы и создает команду, которая кладется в очередь игры (move) или в главную очередь (create_game)
+// выполняется в главном потоке, поэтому объекты из стора достаются там же
+class InterpreterCommand: public ICommand {
+    IoC&                                    _ioc;
+    spaceship::proto::RequestMessage        _message;
+public:
+    InterpreterCommand(IoC& ioc, spaceship::proto::RequestMessage message):
+    _ioc(ioc), _message(std::move(message)) {}
+
+    void Execute() override {
+        auto operations = _ioc.resolve<std::shared_ptr<OperationMap>>("Operations");
+        auto main_queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue");
+
+        auto operation = operations->find(_message.operation_id());
+        if (operation == operations->end()) {
+            throw CommandException("Unknown operation '" + _message.operation_id() + "'");
+        }
+
+        std::unique_ptr<ICommand> command;
+        if (operation->second == "MoveCommand") {
+            auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "GameQueue" + _message.game_id());
+            auto item = _ioc.resolve<std::shared_ptr<UniversalItem>>("Store.UniversalItem.Get", _message.item_id());
+    // UniversalItem* universal = &spaceship;
+    // std::shared_ptr<IMoving> adapter = _ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), universal);
+    //         auto adapter = 
+            command = _ioc.resolve<std::unique_ptr<ICommand>>(operation->second, item, _message);
+            queue->Push(std::move(command));
+        }
+        else if (operation->second == "CreateGameCommand") {
+            std::string id = std::to_string(_ioc.resolve<int>("NextGameId"));
+            command = _ioc.resolve<std::unique_ptr<ICommand>>("CreateGameCommand", id);
+            main_queue->Push(std::move(command));
+        }
+        else {
+            throw CommandException("No arguments rule for '" + operation->second + "'");
+        }
+    }
+    ~InterpreterCommand() override = default;
+};
+
 // обработчик внешних запросов (входящая очередь Kafka)
 class RequestHandler: public IHandler
 {
     IoC&                                    _ioc;
     std::shared_ptr<IMessageSource>         _source;
-    std::shared_ptr<ThreadSafeQueue>        _main_queue;
-    std::shared_ptr<OperationMap>           _operations;
-
-    // команда из сообщения создается через IoC и кладется в главный обработчик
-    void HandleMessage(const spaceship::proto::Message& message);
 
 public:
     RequestHandler(IoC& ioc, std::shared_ptr<ThreadSafeQueue> queue, std::shared_ptr<IMessageSource> source):
         IHandler(std::move(queue)),
         _ioc(ioc),
-        _source(std::move(source)),
-        _main_queue(ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue")),
-        _operations(ioc.resolve<std::shared_ptr<OperationMap>>("Operations")) {}
+        _source(std::move(source)) {}
 
     void Worker() override;
 };
@@ -245,10 +282,15 @@ public:
 
     void Execute() override {
         auto main_queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue");
-        auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Create", _id);
+        std::string game_queue = "GameQueue" + _id;
+        auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Create", game_queue);
         auto handler = _ioc.resolve<std::shared_ptr<CommandHandler>>("CommandHandler", queue);
-        queue->Push(std::make_unique<IoCNewThreadScopeCommand>(_ioc, _global));
+        queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("IoCNewThreadScopeCommand"));
+        // auto scope_command =  _ioc.resolve<std::unique_ptr<ICommand>>("IoCNewThreadScopeCommand")
+        // _ioc.resolve<std::shared_ptr<ICommand>>("ThreadSafeQueue.Push", game_queue, scope_command)->Execute();
         main_queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("ThreadCommand.CommandHandler", handler));
+
+        std::cout << "GAME with '" + _id + "' created" << std::endl;
     }
     ~CreateGameCommand() override = default;
 };

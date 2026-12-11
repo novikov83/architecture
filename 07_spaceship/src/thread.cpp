@@ -4,29 +4,19 @@
 
 #include <message.pb.h>
 
-void RequestHandler::HandleMessage(const spaceship::proto::Message& message)
-{
-    auto operation = _operations->find(message.operation_id());
-    if (operation == _operations->end()) {
-        std::cerr << "Unknown operation '" << message.operation_id() << "', message skipped" << std::endl;
-        return;
-    }
-
-    try {
-        auto item = _ioc.resolve<std::shared_ptr<UniversalItem>>("Store.UniversalItem.Get", message.item_id());
-        auto command = _ioc.resolve<std::unique_ptr<ICommand>>(operation->second, item, message);
-        _main_queue->Push(std::move(command));
-    }
-    catch (const std::exception& ex) {
-        std::cerr << "Message for item '" << message.item_id() << "' skipped: " << ex.what() << std::endl;
-    }
-}
-
 void RequestHandler::Worker()
 {
+    std::shared_ptr<ThreadSafeQueue> main_queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue");
     while (!IsHardStopped()) {
         // Kafka в приоритете: ждем сообщение, только если внутренняя очередь пуста
-        auto payload = _source->Poll(_queue->Empty() ? std::chrono::milliseconds{100} : std::chrono::milliseconds{0});
+        std::chrono::milliseconds timeout;
+        if (_queue->Empty()) {
+            timeout = std::chrono::milliseconds{100};
+        }
+        else {
+            timeout = std::chrono::milliseconds{0};
+        }
+        auto payload = _source->Poll(timeout);
 
         if (payload) {
             // hard stop мог прийти, пока ждали Poll()
@@ -35,9 +25,9 @@ void RequestHandler::Worker()
             }
             _source->Commit();
 
-            spaceship::proto::Message message;
+            spaceship::proto::RequestMessage message;
             if (message.ParseFromString(*payload)) {
-                HandleMessage(message);
+                main_queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("InterpreterCommand", message));
             }
         }
 
@@ -51,6 +41,7 @@ void RequestHandler::Worker()
                 command->Execute();
             }
             catch (const std::exception& ex) {
+                std::cout << "EXCEPTION: " << ex.what() << std::endl;
                 auto new_command = _exception_handler.Handle(std::move(command), ex);
                 if (new_command) {
                     _queue->Push(std::move(new_command));

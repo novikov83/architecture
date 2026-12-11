@@ -28,7 +28,7 @@ public:
     std::shared_ptr<T> Get(const std::string& id) {
         std::lock_guard lock(_mutex);
         auto it = _items.find(id);
-        if (it == _items.end()) {throw std::out_of_range("Store: item not found");}
+        if (it == _items.end()) {throw std::out_of_range("Store: item '" + id + "' not found");}
         return it->second;
     }
 };

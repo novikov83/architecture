@@ -73,10 +73,15 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     })->Execute();
 
     // соответствие короткого имени операции из Kafka и ключа фабрики команды в IoC
-    auto operations = std::make_shared<OperationMap>(OperationMap{{"move", "MoveCommand"}});
+    auto operations = std::make_shared<OperationMap>(OperationMap{{"move", "MoveCommand"}, {"create_game", "CreateGameCommand"}});
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Operations", [operations](IoC&, const Arg& arg){
         if (arg.size() != 0) {throw std::invalid_argument("Operations expects ()");}
         return operations;
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "InterpreterCommand", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("InterpreterCommand expects (spaceship::proto::RequestMessage)");}
+        return std::unique_ptr<ICommand>(std::make_unique<InterpreterCommand>(ioc, arg[0].Get<spaceship::proto::RequestMessage>()));
     })->Execute();
 
     // генерированные адаптеры интерфейсов, например "Adapter.IMoving"
@@ -85,7 +90,7 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     // команда движения создается для объекта из стора, адаптер IMoving создается через IoC
     // используется MoveCommand2: MoveCommand хранит ссылку на адаптер, который нельзя вернуть из фабрики
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveCommand", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 2) {throw std::invalid_argument("MoveCommand expects (std::shared_ptr<UniversalItem>, spaceship::proto::Message)");}
+        if (arg.size() != 2) {throw std::invalid_argument("MoveCommand expects (std::shared_ptr<UniversalItem>, spaceship::proto::RequestMessage)");}
         std::shared_ptr<UniversalItem> item = arg[0].Get<std::shared_ptr<UniversalItem>>();
         std::shared_ptr<IMoving> adapter = ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), item.get());
         return std::unique_ptr<ICommand>(std::make_unique<MoveCommand2>(adapter));
@@ -112,6 +117,18 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         std::shared_ptr<Scope> global = ioc._scope;
         return std::unique_ptr<ICommand>(std::make_unique<CreateGameCommand>(ioc, global, arg[0].Get<std::string>()));
     })->Execute();
+
+    std::shared_ptr<int> next_game_id = std::make_shared<int>(0);
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextGameId", [next_game_id](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 0) {throw std::invalid_argument("CreateGameCommand expects ()");}
+        return ++(*next_game_id);
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoCNewThreadScopeCommand", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 0) {throw std::invalid_argument("IoCNewThreadScopeCommand expects ()");}
+        std::shared_ptr<Scope> global = ioc._scope;
+        return std::unique_ptr<ICommand>(std::make_unique<IoCNewThreadScopeCommand>(ioc, global));
+    })->Execute();
 }
 
 int main(int argc, char** argv)
@@ -135,7 +152,7 @@ int main(int argc, char** argv)
     std::cout << "STEP 2" << std::endl;
     // main_thread.join();
     std::cout << "STEP 3" << std::endl;
-    std::this_thread::sleep_for(1s);
+    std::this_thread::sleep_for(30s);
     std::cout << "STEP 4" << std::endl;
     return 0;
 }
