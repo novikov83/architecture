@@ -5,6 +5,7 @@
 #include <message.pb.h>
 #include <generated.hpp>
 #include "move.hpp"
+#include "has_velocity.hpp"
 
 namespace {
 // целочисленный аргумент операции из сообщения
@@ -20,12 +21,16 @@ int ReadIntArgument(const spaceship::proto::RequestMessage& message, const std::
 
 void CreateShipCommand::Execute()
 {
-    auto item = _ioc.resolve<std::shared_ptr<UniversalItem>>("SpaceShip");
-    auto adapter = _ioc.resolve<std::shared_ptr<IHasLocation>>(AdapterKey<IHasLocation>(), item);
-    adapter->setLocation(_location);
-    _ioc.resolve<std::shared_ptr<UniversalItem>>("Store.UniversalItem.Add", _id, item);
+    int id = _ioc.resolve<int>("NextShipId");
+    auto obj = _ioc.resolve<std::shared_ptr<UniversalItem>>("Store.UniversalItem.Create", "Ship" + std::to_string(id));
 
-    std::cout << "SHIP with '" << _id << "' created at (" << _location.getX() << ", " << _location.getY() << ")" << std::endl;
+
+    // auto item = _ioc.resolve<std::shared_ptr<UniversalItem>>("SpaceShip");
+    auto adapter = _ioc.resolve<std::shared_ptr<IHasLocation>>(AdapterKey<IHasLocation>(), obj);
+    // obj->setLocation(_location);
+    auto set_lacation_command = _ioc.resolve<std::unique_ptr<ICommand>>("SetLocationCommand", adapter, _location);
+    set_lacation_command->Execute();
+    std::cout << "SHIP with '" << id << "' created at (" << _location.getX() << ", " << _location.getY() << ")" << std::endl;
 }
 
 InterpreterCommand::InterpreterCommand(IoC& ioc, spaceship::proto::RequestMessage message):
@@ -43,11 +48,20 @@ void InterpreterCommand::Execute()
 
     std::unique_ptr<ICommand> command;
     if (operation->second == "MoveCommand") {
+        Vector velocity(ReadIntArgument(_message, "dx"), ReadIntArgument(_message, "dy"));
+        if (velocity.getDx() == 0 && velocity.getDy() == 0) {
+            throw CommandException("Velocity for move must not be zero");
+        }
         auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "GameQueue" + _message.game_id());
+        // !!! item может еще быть не создан если он создавался в предыдущей команде,
+        // так как создание идет в очереди игры, а мы сейчас в главной очереди
         auto item = _ioc.resolve<std::shared_ptr<UniversalItem>>("Store.UniversalItem.Get", _message.item_id());
-        auto adapter = _ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), item);
-        command = _ioc.resolve<std::unique_ptr<ICommand>>(operation->second, adapter);
-        queue->Push(std::move(command));
+        auto velocity_adapter = _ioc.resolve<std::shared_ptr<IHasVelocity>>(AdapterKey<IHasVelocity>(), item);
+        auto move_adapter = _ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), item);
+        auto velocity_command = _ioc.resolve<std::unique_ptr<ICommand>>("SetVelocityCommand", velocity_adapter, velocity);
+        queue->Push(std::move(velocity_command));
+        auto move_command = _ioc.resolve<std::unique_ptr<ICommand>>(operation->second, move_adapter);
+        queue->Push(std::move(move_command));
     }
     else if (operation->second == "CreateGameCommand") {
         std::string id = std::to_string(_ioc.resolve<int>("NextGameId"));
@@ -64,8 +78,8 @@ void InterpreterCommand::Execute()
         }
         Point location(ReadIntArgument(_message, "x"), ReadIntArgument(_message, "y"));
         auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "GameQueue" + _message.game_id());
-        std::string id = std::to_string(_ioc.resolve<int>("NextShipId"));
-        command = _ioc.resolve<std::unique_ptr<ICommand>>("CreateShipCommand", id, location);
+        // std::string id = std::to_string(_ioc.resolve<int>("NextShipId"));
+        command = _ioc.resolve<std::unique_ptr<ICommand>>("CreateShipCommand", location);
         queue->Push(std::move(command));
     }
     else {

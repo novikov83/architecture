@@ -24,7 +24,17 @@ protected:
             if (arg.size() != 0) {throw std::invalid_argument("SpaceShip expects ()");}
             return std::shared_ptr<UniversalItem>(std::make_shared<SpaceShip>());
         })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem", [](IoC& container, const Arg&) {
+            return container.resolve<std::shared_ptr<UniversalItem>>("SpaceShip");
+        })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SetLocationCommand", [](IoC&, const Arg& arg) {
+            return std::unique_ptr<ICommand>(std::make_unique<SetLocationCommand>(arg[0].Get<std::shared_ptr<IHasLocation>>(), arg[1].Get<Point>()));
+        })->Execute();
         RegisterStore<UniversalItem>(_ioc, "UniversalItem", _item_store);
+        auto next_ship_id = std::make_shared<int>(0);
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextShipId", [next_ship_id](IoC&, const Arg&) {
+            return ++(*next_ship_id);
+        })->Execute();
         RegisterHasLocationCommands(*_ioc);
         RegisterAdapters(*_ioc);
     }
@@ -33,9 +43,9 @@ protected:
 // команда создания кладет в стор корабль с координатами, которые заданы через адаптер IHasLocation
 TEST_F(HasLocationTest, CreateShipStoresItemWithLocation)
 {
-    CreateShipCommand(*_ioc, "1", Point(12, 5)).Execute();
+    CreateShipCommand(*_ioc, Point(12, 5)).Execute();
 
-    auto item = _item_store->Get("1");
+    auto item = _item_store->Get("Ship1");
     EXPECT_EQ(item->getProperty<Point>("Location"), Point(12, 5));
 }
 
@@ -51,11 +61,12 @@ TEST_F(HasLocationTest, AdapterReadsAndWritesLocation)
     EXPECT_EQ(item->getProperty<Point>("Location"), Point(1, 2));
 }
 
-// повторный id не перезаписывает корабль в сторе
-TEST_F(HasLocationTest, DuplicateShipIdIsRejected)
+// каждый корабль получает свой id и сохраняет свои координаты
+TEST_F(HasLocationTest, EachShipGetsOwnIdAndLocation)
 {
-    CreateShipCommand(*_ioc, "1", Point(0, 0)).Execute();
+    CreateShipCommand(*_ioc, Point(0, 0)).Execute();
+    CreateShipCommand(*_ioc, Point(3, 3)).Execute();
 
-    EXPECT_THROW(CreateShipCommand(*_ioc, "1", Point(3, 3)).Execute(), std::invalid_argument);
-    EXPECT_EQ(_item_store->Get("1")->getProperty<Point>("Location"), Point(0, 0));
+    EXPECT_EQ(_item_store->Get("Ship1")->getProperty<Point>("Location"), Point(0, 0));
+    EXPECT_EQ(_item_store->Get("Ship2")->getProperty<Point>("Location"), Point(3, 3));
 }

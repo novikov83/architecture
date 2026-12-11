@@ -3,6 +3,7 @@
 #include <message.pb.h>
 #include <thread.hpp>
 #include <move.hpp>
+#include <has_velocity.hpp>
 #include <store.hpp>
 #include <chrono>
 #include <deque>
@@ -59,11 +60,30 @@ protected:
         Vector getVelocity() const override { return {}; }
     };
 
+    class FakeVelocity: public IHasVelocity {
+    public:
+        void setVelocity(const Vector&) override {}
+        Vector getVelocity() const override { return {}; }
+    };
+
     static std::string ValidPayload(const std::string& item_id, const std::string& operation_id = "op-1") {
         spaceship::proto::RequestMessage message;
         message.set_game_id("game-1");
         message.set_item_id(item_id);
         message.set_operation_id(operation_id);
+        std::string data;
+        EXPECT_TRUE(message.SerializeToString(&data));
+        return data;
+    }
+
+    // move со скоростью (dx, dy) в игре game-1
+    static std::string MovePayload(const std::string& item_id, int dx, int dy) {
+        spaceship::proto::RequestMessage message;
+        message.set_game_id("game-1");
+        message.set_item_id(item_id);
+        message.set_operation_id("op-1");
+        (*message.mutable_arguments())["dx"].set_int32_value(dx);
+        (*message.mutable_arguments())["dy"].set_int32_value(dy);
         std::string data;
         EXPECT_TRUE(message.SerializeToString(&data));
         return data;
@@ -116,6 +136,14 @@ protected:
             _adapted_item = arg[0].Get<std::shared_ptr<UniversalItem>>();
             return std::shared_ptr<IMoving>(std::make_shared<FakeMoving>());
         })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Adapter.IHasVelocity", [](IoC&, const Arg&) {
+            return std::shared_ptr<IHasVelocity>(std::make_shared<FakeVelocity>());
+        })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SetVelocityCommand", [this](IoC&, const Arg& arg) {
+            Vector velocity = arg[1].Get<Vector>();
+            return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "set velocity "
+                + std::to_string(velocity.getDx()) + " " + std::to_string(velocity.getDy())));
+        })->Execute();
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CreateGameCommand", [this](IoC&, const Arg& arg) {
             return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "create " + arg[0].Get<std::string>()));
         })->Execute();
@@ -124,13 +152,9 @@ protected:
             return ++(*next_game_id);
         })->Execute();
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CreateShipCommand", [this](IoC&, const Arg& arg) {
-            Point location = arg[1].Get<Point>();
-            return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "create ship " + arg[0].Get<std::string>()
-                + " " + std::to_string(location.getX()) + " " + std::to_string(location.getY())));
-        })->Execute();
-        auto next_ship_id = std::make_shared<int>(0);
-        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextShipId", [next_ship_id](IoC&, const Arg&) {
-            return ++(*next_ship_id);
+            Point location = arg[0].Get<Point>();
+            return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "create ship "
+                + std::to_string(location.getX()) + " " + std::to_string(location.getY())));
         })->Execute();
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "InterpreterCommand", [](IoC& ioc, const Arg& arg) {
             return std::unique_ptr<ICommand>(std::make_unique<InterpreterCommand>(ioc, arg[0].Get<spaceship::proto::RequestMessage>()));
@@ -186,14 +210,15 @@ TEST_F(RequestHandlerTest, BrokenMessageIsCommittedAndSkipped)
     EXPECT_EQ(_events, (std::vector<std::string>{"commit", "cmd 1"}));
 }
 
-// интерпретатор кладется в главную очередь, там он создает команду операции с аргументами и кладет ее в очередь игры
+// интерпретатор кладется в главную очередь, там он создает команды операции с аргументами и кладет их в очередь игры:
+// сначала установка скорости, затем движение
 TEST_F(RequestHandlerTest, OperationCommandGoesToGameQueue)
 {
     auto game_queue = std::make_shared<ThreadSafeQueue>();
     _queue_store->Add("GameQueuegame-1", game_queue);
     auto item = std::make_shared<UniversalItem>();
     _item_store->Add("ship-1", item);
-    _source->AddPayload(ValidPayload("ship-1"));
+    _source->AddPayload(MovePayload("ship-1", -7, 3));
     _handler->SoftStop();
 
     StartWorker();
@@ -204,12 +229,29 @@ TEST_F(RequestHandlerTest, OperationCommandGoesToGameQueue)
 
     _main_queue->TryPop(0ms)->Execute();
     EXPECT_EQ(_adapted_item, item);
-    ASSERT_EQ(game_queue->Size(), 1u);
+    ASSERT_EQ(game_queue->Size(), 2u);
     EXPECT_EQ(_main_queue->Size(), 0u);
     EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
 
     game_queue->TryPop(0ms)->Execute();
-    EXPECT_EQ(_events, (std::vector<std::string>{"commit", "operation"}));
+    game_queue->TryPop(0ms)->Execute();
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit", "set velocity -7 3", "operation"}));
+}
+
+// move с нулевой скоростью: интерпретатор в главной очереди бросает исключение, команды не создаются
+TEST_F(RequestHandlerTest, ZeroVelocityMoveIsSkipped)
+{
+    _item_store->Add("ship-1", std::make_shared<UniversalItem>());
+    _source->AddPayload(MovePayload("ship-1", 0, 0));
+    _handler->SoftStop();
+
+    StartWorker();
+
+    EXPECT_TRUE(WaitFinished(1s));
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+    ASSERT_EQ(_main_queue->Size(), 1u);
+    EXPECT_THROW(_main_queue->TryPop(0ms)->Execute(), CommandException);
+    EXPECT_EQ(_main_queue->Size(), 0u);
 }
 
 // неизвестная операция: сообщение коммитится, интерпретатор в главной очереди бросает исключение, команда не создается
@@ -230,7 +272,7 @@ TEST_F(RequestHandlerTest, UnknownOperationIsSkipped)
 // объект не найден в сторе: интерпретатор в главной очереди бросает исключение, команда не создается
 TEST_F(RequestHandlerTest, MissingItemIsSkipped)
 {
-    _source->AddPayload(ValidPayload("ship-404"));
+    _source->AddPayload(MovePayload("ship-404", -7, 3));
     _handler->SoftStop();
 
     StartWorker();
@@ -242,8 +284,8 @@ TEST_F(RequestHandlerTest, MissingItemIsSkipped)
     EXPECT_EQ(_main_queue->Size(), 0u);
 }
 
-// create_game не требует объекта в сторе: интерпретатор берет id игры из NextGameId и передает его в CreateGameCommand
-TEST_F(RequestHandlerTest, CreateGameGoesToMainQueue)
+// create_game не требует объекта в сторе: интерпретатор сразу выполняет CreateGameCommand с id из NextGameId, очередь не используется
+TEST_F(RequestHandlerTest, CreateGameExecutedByInterpreter)
 {
     _source->AddPayload(ValidPayload("", "create_game"));
     _handler->SoftStop();
@@ -255,9 +297,7 @@ TEST_F(RequestHandlerTest, CreateGameGoesToMainQueue)
     ASSERT_EQ(_main_queue->Size(), 1u);
 
     _main_queue->TryPop(0ms)->Execute();
-    ASSERT_EQ(_main_queue->Size(), 1u);
-
-    _main_queue->TryPop(0ms)->Execute();
+    EXPECT_EQ(_main_queue->Size(), 0u);
     EXPECT_EQ(_events, (std::vector<std::string>{"commit", "create 1"}));
 }
 
@@ -328,7 +368,7 @@ TEST_F(RequestHandlerTest, CreateShipGoesToGameQueue)
     EXPECT_EQ(_main_queue->Size(), 0u);
 
     game_queue->TryPop(0ms)->Execute();
-    EXPECT_EQ(_events, (std::vector<std::string>{"commit", "create ship 1 3 4"}));
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit", "create ship 3 4"}));
 }
 
 // create_ship без game_id: интерпретатор в главной очереди бросает исключение, команда не создается

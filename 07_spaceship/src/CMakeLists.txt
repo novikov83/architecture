@@ -5,6 +5,7 @@ add_library(spaceship SHARED
     universal.hpp
     move.cpp move.hpp
     has_location.cpp has_location.hpp
+    has_velocity.cpp has_velocity.hpp
     rotate.cpp rotate.hpp
     spaceship.hpp
     command.hpp

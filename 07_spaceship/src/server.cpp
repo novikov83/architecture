@@ -7,6 +7,7 @@
 #include "store.hpp"
 #include "message.hpp"
 #include "move.hpp"
+#include "has_velocity.hpp"
 #include "spaceship.hpp"
 #include "generated.hpp"
 #include "register.hpp"
@@ -91,6 +92,8 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     RegisterMovingItemCommands(*ioc);
     // методы UniversalItem.IHasLocation.*, которые вызывает адаптер IHasLocation
     RegisterHasLocationCommands(*ioc);
+    // методы UniversalItem.IHasVelocity.*, которые вызывает адаптер IHasVelocity
+    RegisterHasVelocityCommands(*ioc);
 
     // адаптер IMoving для объекта из стора создает InterpreterCommand через IoC и передает сюда
     // используется MoveCommand2: MoveCommand хранит ссылку на адаптер, который нельзя вернуть из фабрики
@@ -98,6 +101,17 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         if (arg.size() != 1) {throw std::invalid_argument("MoveCommand expects (std::shared_ptr<IMoving>)");}
         std::shared_ptr<IMoving> adapter = arg[0].Get<std::shared_ptr<IMoving>>();
         return std::unique_ptr<ICommand>(std::make_unique<MoveCommand2>(adapter));
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SetVelocityCommand", [](IoC&, const Arg& arg){
+        if (arg.size() != 2) {throw std::invalid_argument("SetVelocityCommand expects (std::shared_ptr<IHasVelocity>, Vector)");}
+        std::shared_ptr<IHasVelocity> adapter = arg[0].Get<std::shared_ptr<IHasVelocity>>();
+        return std::unique_ptr<ICommand>(std::make_unique<SetVelocityCommand>(adapter, arg[1].Get<Vector>()));
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SetLocationCommand", [](IoC&, const Arg& arg){
+        if (arg.size() != 2) {throw std::invalid_argument("SetLocationCommand expects (std::shared_ptr<IHasLocation>, Point)");}
+        return std::unique_ptr<ICommand>(std::make_unique<SetLocationCommand>(arg[0].Get<std::shared_ptr<IHasLocation>>(), arg[1].Get<Point>()));
     })->Execute();
 
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadCommand.RequestHandler", [](IoC& ioc, const Arg& arg){
@@ -133,9 +147,14 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         return std::shared_ptr<UniversalItem>(std::make_shared<SpaceShip>());
     })->Execute();
 
+    // фабрика объекта для Store.UniversalItem.Create, аргументы (id) не нужны
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem", [](IoC& container, const Arg&) {
+        return container.resolve<std::shared_ptr<UniversalItem>>("SpaceShip");
+    })->Execute();
+
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CreateShipCommand", [](IoC& ioc, const Arg& arg) {
-        if (arg.size() != 2) {throw std::invalid_argument("CreateShipCommand expects (std::string id, Point location)");}
-        return std::unique_ptr<ICommand>(std::make_unique<CreateShipCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<Point>()));
+        if (arg.size() != 1) {throw std::invalid_argument("CreateShipCommand expects (Point location)");}
+        return std::unique_ptr<ICommand>(std::make_unique<CreateShipCommand>(ioc, arg[0].Get<Point>()));
     })->Execute();
 
     std::shared_ptr<int> next_ship_id = std::make_shared<int>(0);

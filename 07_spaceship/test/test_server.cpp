@@ -99,3 +99,33 @@ TEST_F(ServerTest, CreateShip)
     (*create_ship.mutable_arguments())["y"].set_int32_value(5);
     Send(create_ship);
 }
+
+// создание игры и корабля, затем движение со скоростью (-7, 3)
+// корабль из (12, 5) должен прийти в (5, 8); результат смотрим в логе server
+TEST_F(ServerTest, MoveShip)
+{
+    spaceship::proto::RequestMessage create_game;
+    create_game.set_operation_id("create_game");
+    create_game.set_queue_id(_topic_out);
+    Send(create_game);
+
+    spaceship::proto::RequestMessage create_ship;
+    create_ship.set_operation_id("create_ship");
+    create_ship.set_game_id("1");
+    create_ship.set_queue_id(_topic_out);
+    (*create_ship.mutable_arguments())["x"].set_int32_value(12);
+    (*create_ship.mutable_arguments())["y"].set_int32_value(5);
+    Send(create_ship);
+
+    // пауза, чтобы server создал корабль в очереди игры до обработки move
+    std::this_thread::sleep_for(1s);
+
+    spaceship::proto::RequestMessage move;
+    move.set_operation_id("move");
+    move.set_game_id("1");
+    move.set_item_id("1");
+    move.set_queue_id(_topic_out);
+    (*move.mutable_arguments())["dx"].set_int32_value(-7);
+    (*move.mutable_arguments())["dy"].set_int32_value(3);
+    Send(move);
+}

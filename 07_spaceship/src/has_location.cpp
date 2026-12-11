@@ -2,6 +2,15 @@
 #include "has_location.hpp"
 #include "ioc.hpp"
 
+// SetLocationCommand
+SetLocationCommand::SetLocationCommand(std::shared_ptr<IHasLocation> obj, Point location): _obj{obj}, _location{location}
+{};
+
+void SetLocationCommand::Execute()
+{
+    _obj->setLocation(_location);
+};
+
 // RegisterHasLocationCommands
 void RegisterHasLocationCommands(IoC& ioc)
 {

@@ -64,6 +64,7 @@ set(INTERFACE_HEADERS
     ${INTERFACES_DIR}/fuel.hpp
     ${INTERFACES_DIR}/move.hpp
     ${INTERFACES_DIR}/has_location.hpp
+    ${INTERFACES_DIR}/has_velocity.hpp
     ${INTERFACES_DIR}/rotate.hpp
     ${INTERFACES_DIR}/velocity.hpp
 )

@@ -271,12 +271,12 @@ public:
 // команда создания корабля: объект создается через фабрику SpaceShip, координаты задаются через адаптер IHasLocation,
 // объект сохраняется в сторе по id. Выполняется в потоке игры
 class CreateShipCommand: public ICommand {
-    IoC&                _ioc;
-    std::string         _id;
-    Point               _location;
+    // std::shared_ptr<IMoving>    _obj;
+    IoC&                        _ioc;
+    Point                       _location;
 public:
-    CreateShipCommand(IoC& ioc, std::string id, Point location):
-    _ioc(ioc), _id(std::move(id)), _location(location) {}
+    CreateShipCommand(IoC& ioc, Point location):
+    _ioc(ioc), _location(location) {}
 
     void Execute() override;
     ~CreateShipCommand() override = default;
