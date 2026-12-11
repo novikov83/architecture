@@ -53,10 +53,10 @@ void Generator::generate(const ClassInfo& class_info)
     generate_namespace_open(output, class_info._namespace);
 
     output << "class " << adapter_name << ": public " << class_info._name << "\n{\n";
-    output << "    UniversalItem&   _obj;\n";
-    output << "    IoC&             _ioc;\n\n";
+    output << "    std::shared_ptr<UniversalItem> _obj;\n";
+    output << "    IoC&                           _ioc;\n\n";
     output << "public:\n";
-    output << "    " << adapter_name << "(IoC& ioc, UniversalItem& obj): _ioc(ioc), _obj(obj) {}\n\n";
+    output << "    " << adapter_name << "(IoC& ioc, std::shared_ptr<UniversalItem> obj): _ioc(ioc), _obj(std::move(obj)) {}\n\n";
 
     for (const auto& method : class_info._methods) {
         generate_method(output, method, interface_name);
@@ -83,9 +83,9 @@ void Generator::generate(const ClassInfo& class_info)
     _register_output << "        AdapterKey<" << qualified_name << ">(),\n";
     _register_output << "        [](IoC& ioc, const Arg& arg) -> IoCValue\n";
     _register_output << "        {\n";
-    _register_output << "            auto* obj = arg[0].Get<UniversalItem*>();\n";
+    _register_output << "            auto obj = arg[0].Get<std::shared_ptr<UniversalItem>>();\n";
     _register_output << "\n";
-    _register_output << "            return std::shared_ptr<" << qualified_name << ">(std::make_shared<" << qualified_adapter_name << ">(ioc, *obj));\n";
+    _register_output << "            return std::shared_ptr<" << qualified_name << ">(std::make_shared<" << qualified_adapter_name << ">(ioc, obj));\n";
     _register_output << "        }\n";
     _register_output << "    )->Execute();\n\n";
 }
@@ -168,7 +168,7 @@ void Generator::generate_method(std::ostream& output, const MethodInfo& method, 
         output << "<std::shared_ptr<ICommand>>";
     }
     output << "(\"UniversalItem." << interface_name << "." << method._name << "\"";
-    output << ", &_obj";
+    output << ", _obj";
     if (!argument_name.empty()) {
         output << ", " << argument_name;
     }

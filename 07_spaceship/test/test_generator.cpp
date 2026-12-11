@@ -101,18 +101,18 @@ namespace MyNameSpace {
 
 class IClassAdapter: public IClass
 {
-    UniversalItem&   _obj;
-    IoC&             _ioc;
+    std::shared_ptr<UniversalItem> _obj;
+    IoC&                           _ioc;
 
 public:
-    IClassAdapter(IoC& ioc, UniversalItem& obj): _ioc(ioc), _obj(obj) {}
+    IClassAdapter(IoC& ioc, std::shared_ptr<UniversalItem> obj): _ioc(ioc), _obj(std::move(obj)) {}
 
     void setValue(int newValue) {
-        _ioc.resolve<std::shared_ptr<ICommand>>("UniversalItem.MyNameSpace.IClass.setValue", &_obj, newValue)->Execute();
+        _ioc.resolve<std::shared_ptr<ICommand>>("UniversalItem.MyNameSpace.IClass.setValue", _obj, newValue)->Execute();
     }
 
     int getValue() const {
-        return _ioc.resolve<int>("UniversalItem.MyNameSpace.IClass.getValue", &_obj);
+        return _ioc.resolve<int>("UniversalItem.MyNameSpace.IClass.getValue", _obj);
     }
 
 };
@@ -174,14 +174,14 @@ namespace MyNameSpace {
 
 class IClassAdapter: public IClass
 {
-    UniversalItem&   _obj;
-    IoC&             _ioc;
+    std::shared_ptr<UniversalItem> _obj;
+    IoC&                           _ioc;
 
 public:
-    IClassAdapter(IoC& ioc, UniversalItem& obj): _ioc(ioc), _obj(obj) {}
+    IClassAdapter(IoC& ioc, std::shared_ptr<UniversalItem> obj): _ioc(ioc), _obj(std::move(obj)) {}
 
     int getValue() const {
-        return _ioc.resolve<int>("UniversalItem.MyNameSpace.IClass.getValue", &_obj);
+        return _ioc.resolve<int>("UniversalItem.MyNameSpace.IClass.getValue", _obj);
     }
 
 };
@@ -208,14 +208,14 @@ namespace MyNameSpace {
 
 class IOtherAdapter: public IOther
 {
-    UniversalItem&   _obj;
-    IoC&             _ioc;
+    std::shared_ptr<UniversalItem> _obj;
+    IoC&                           _ioc;
 
 public:
-    IOtherAdapter(IoC& ioc, UniversalItem& obj): _ioc(ioc), _obj(obj) {}
+    IOtherAdapter(IoC& ioc, std::shared_ptr<UniversalItem> obj): _ioc(ioc), _obj(std::move(obj)) {}
 
     int getValue() const {
-        return _ioc.resolve<int>("UniversalItem.MyNameSpace.IOther.getValue", &_obj);
+        return _ioc.resolve<int>("UniversalItem.MyNameSpace.IOther.getValue", _obj);
     }
 
 };
@@ -264,9 +264,9 @@ TEST_F(GeneratorTest, GeneratesRegisterForNamespace)
         AdapterKey<MyNameSpace::IClass>(),
         [](IoC& ioc, const Arg& arg) -> IoCValue
         {
-            auto* obj = arg[0].Get<UniversalItem*>();
+            auto obj = arg[0].Get<std::shared_ptr<UniversalItem>>();
 
-            return std::shared_ptr<MyNameSpace::IClass>(std::make_shared<MyNameSpace::IClassAdapter>(ioc, *obj));
+            return std::shared_ptr<MyNameSpace::IClass>(std::make_shared<MyNameSpace::IClassAdapter>(ioc, obj));
         }
     )->Execute();
 
