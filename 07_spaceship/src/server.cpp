@@ -86,13 +86,14 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
 
     // генерированные адаптеры интерфейсов, например "Adapter.IMoving"
     RegisterAdapters(*ioc);
+    // методы UniversalItem.IMoving.*, которые вызывает адаптер IMoving
+    RegisterMovingItemCommands(*ioc);
 
-    // команда движения создается для объекта из стора, адаптер IMoving создается через IoC
+    // адаптер IMoving для объекта из стора создает InterpreterCommand через IoC и передает сюда
     // используется MoveCommand2: MoveCommand хранит ссылку на адаптер, который нельзя вернуть из фабрики
-    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveCommand", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 2) {throw std::invalid_argument("MoveCommand expects (std::shared_ptr<UniversalItem>, spaceship::proto::RequestMessage)");}
-        std::shared_ptr<UniversalItem> item = arg[0].Get<std::shared_ptr<UniversalItem>>();
-        std::shared_ptr<IMoving> adapter = ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), item.get());
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveCommand", [](IoC&, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("MoveCommand expects (std::shared_ptr<IMoving>)");}
+        std::shared_ptr<IMoving> adapter = arg[0].Get<std::shared_ptr<IMoving>>();
         return std::unique_ptr<ICommand>(std::make_unique<MoveCommand2>(adapter));
     })->Execute();
 

@@ -2,6 +2,7 @@
 
 #include <message.pb.h>
 #include <thread.hpp>
+#include <move.hpp>
 #include <store.hpp>
 #include <chrono>
 #include <deque>
@@ -51,6 +52,13 @@ protected:
         }
     };
 
+    class FakeMoving: public IMoving {
+    public:
+        void setLocation(const Point&) override {}
+        Point getLocation() const override { return {}; }
+        Vector getVelocity() const override { return {}; }
+    };
+
     static std::string ValidPayload(const std::string& item_id, const std::string& operation_id = "op-1") {
         spaceship::proto::RequestMessage message;
         message.set_game_id("game-1");
@@ -72,6 +80,7 @@ protected:
     std::shared_ptr<IoC>                    _ioc = std::make_shared<IoC>(_root_scope);
     std::shared_ptr<Store<ThreadSafeQueue>> _queue_store = std::make_shared<Store<ThreadSafeQueue>>();
     std::shared_ptr<Store<UniversalItem>>   _item_store = std::make_shared<Store<UniversalItem>>();
+    std::shared_ptr<UniversalItem>          _adapted_item;
     std::unique_ptr<RequestHandler>         _handler;
     std::promise<void>                      _finished;
     std::future<void>                       _done = _finished.get_future();
@@ -88,6 +97,10 @@ protected:
         })->Execute();
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveCommand", [this](IoC&, const Arg&) {
             return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "operation"));
+        })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Adapter.IMoving", [this](IoC&, const Arg& arg) {
+            _adapted_item = arg[0].Get<std::shared_ptr<UniversalItem>>();
+            return std::shared_ptr<IMoving>(std::make_shared<FakeMoving>());
         })->Execute();
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CreateGameCommand", [this](IoC&, const Arg& arg) {
             return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "create " + arg[0].Get<std::string>()));
@@ -155,7 +168,8 @@ TEST_F(RequestHandlerTest, OperationCommandGoesToGameQueue)
 {
     auto game_queue = std::make_shared<ThreadSafeQueue>();
     _queue_store->Add("GameQueuegame-1", game_queue);
-    _item_store->Add("ship-1", std::make_shared<UniversalItem>());
+    auto item = std::make_shared<UniversalItem>();
+    _item_store->Add("ship-1", item);
     _source->AddPayload(ValidPayload("ship-1"));
     _handler->SoftStop();
 
@@ -166,6 +180,7 @@ TEST_F(RequestHandlerTest, OperationCommandGoesToGameQueue)
     ASSERT_EQ(_main_queue->Size(), 1u);
 
     _main_queue->TryPop(0ms)->Execute();
+    EXPECT_EQ(_adapted_item, item);
     ASSERT_EQ(game_queue->Size(), 1u);
     EXPECT_EQ(_main_queue->Size(), 0u);
     EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));

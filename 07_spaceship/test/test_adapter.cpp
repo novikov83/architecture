@@ -11,21 +11,6 @@
 #include <generated.hpp>
 #include <register.hpp>
 
-template<typename ARG>
-class SetPropertyCommand: public ICommand
-{
-    std::shared_ptr<UniversalItem>  _obj;
-    std::string                     _key;
-    ARG                             _arg;
-public:
-    SetPropertyCommand(std::shared_ptr<UniversalItem> obj, std::string key, ARG arg): 
-    _obj(obj), _key(std::move(key)), _arg(std::move(arg)) 
-    {}
-    void Execute() override {
-        _obj->setProperty(_key, _arg);
-    }
-};
-
 class MoveWithGeneratedAndIoCTest: public ::testing::Test {
 protected:
     // Создание Скоупа (родителя) с Фабрикой-регистратором
@@ -47,26 +32,7 @@ protected:
 };
 TEST_F(MoveWithGeneratedAndIoCTest, MoveObject)
 {
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getVelocity", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getVelocity expects (std::shared_ptr<UniversalItem>)");}
-        std::shared_ptr<UniversalItem> obj = arg[0].Get<std::shared_ptr<UniversalItem>>();
-        return obj->getProperty<Vector>("Velocity");
-    })->Execute();
-
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getLocation", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getLocation expects (std::shared_ptr<UniversalItem>)");}
-        std::shared_ptr<UniversalItem> obj = arg[0].Get<std::shared_ptr<UniversalItem>>();
-        return obj->getProperty<Point>("Location");
-    })->Execute();
-
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.setLocation", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.IMoving.setLocation expects (std::shared_ptr<UniversalItem>, Point)");}
-        return std::shared_ptr<ICommand>(std::make_shared<SetPropertyCommand<Point>>(
-            arg[0].Get<std::shared_ptr<UniversalItem>>(),
-            "Location",
-            arg[1].Get<Point>()
-        ));
-    })->Execute();
+    RegisterMovingItemCommands(_ioc);
 
     // Для объекта, находящегося в точке (12, 5) и 
     // движущегося со скоростью (-7, 3) движение меняет 
@@ -97,26 +63,7 @@ TEST_F(MoveWithGeneratedAdapterTest, GeneratedAdapter)
 {
     std::shared_ptr<UniversalItem> spaceship = std::make_shared<SpaceShip>();
 
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getVelocity", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getVelocity expects (std::shared_ptr<UniversalItem>)");}
-        std::shared_ptr<UniversalItem> obj = arg[0].Get<std::shared_ptr<UniversalItem>>();
-        return obj->getProperty<Vector>("Velocity");
-    })->Execute();
-
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.getLocation", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 1) {throw std::invalid_argument("UniversalItem.IMoving.getLocation expects (std::shared_ptr<UniversalItem>)");}
-        std::shared_ptr<UniversalItem> obj = arg[0].Get<std::shared_ptr<UniversalItem>>();
-        return obj->getProperty<Point>("Location");
-    })->Execute();
-
-    _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "UniversalItem.IMoving.setLocation", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 2) {throw std::invalid_argument("UniversalItem.IMoving.setLocation expects (std::shared_ptr<UniversalItem>, Point)");}
-        return std::shared_ptr<ICommand>(std::make_shared<SetPropertyCommand<Point>>(
-            arg[0].Get<std::shared_ptr<UniversalItem>>(),
-            "Location",
-            arg[1].Get<Point>()
-        ));
-    })->Execute();
+    RegisterMovingItemCommands(_ioc);
 
     RegisterAdapters(_ioc);
     std::shared_ptr<IMoving> adapter = _ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), spaceship);

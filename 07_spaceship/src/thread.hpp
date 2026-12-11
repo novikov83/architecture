@@ -203,37 +203,9 @@ class InterpreterCommand: public ICommand {
     IoC&                                    _ioc;
     spaceship::proto::RequestMessage        _message;
 public:
-    InterpreterCommand(IoC& ioc, spaceship::proto::RequestMessage message):
-    _ioc(ioc), _message(std::move(message)) {}
+    InterpreterCommand(IoC& ioc, spaceship::proto::RequestMessage message);
 
-    void Execute() override {
-        auto operations = _ioc.resolve<std::shared_ptr<OperationMap>>("Operations");
-        auto main_queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue");
-
-        auto operation = operations->find(_message.operation_id());
-        if (operation == operations->end()) {
-            throw CommandException("Unknown operation '" + _message.operation_id() + "'");
-        }
-
-        std::unique_ptr<ICommand> command;
-        if (operation->second == "MoveCommand") {
-            auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "GameQueue" + _message.game_id());
-            auto item = _ioc.resolve<std::shared_ptr<UniversalItem>>("Store.UniversalItem.Get", _message.item_id());
-    // UniversalItem* universal = &spaceship;
-    // std::shared_ptr<IMoving> adapter = _ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), universal);
-    //         auto adapter = 
-            command = _ioc.resolve<std::unique_ptr<ICommand>>(operation->second, item, _message);
-            queue->Push(std::move(command));
-        }
-        else if (operation->second == "CreateGameCommand") {
-            std::string id = std::to_string(_ioc.resolve<int>("NextGameId"));
-            command = _ioc.resolve<std::unique_ptr<ICommand>>("CreateGameCommand", id);
-            main_queue->Push(std::move(command));
-        }
-        else {
-            throw CommandException("No arguments rule for '" + operation->second + "'");
-        }
-    }
+    void Execute() override;
     ~InterpreterCommand() override = default;
 };
 

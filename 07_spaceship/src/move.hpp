@@ -5,6 +5,8 @@
 #include "command.hpp"
 #include "adapter.hpp"
 
+class IoC;
+
 // интерфейс для объекта, который в данный момент движется прямолинейно
 class ADAPTER_INTERFACE IMoving {
 public:
@@ -50,6 +52,9 @@ public:
     void Execute() override;
     ~MoveCommand2() override = default;
 };
+
+// регистрирует в IoC методы UniversalItem.IMoving.*, которые вызывает адаптер IMoving
+void RegisterMovingItemCommands(IoC& ioc);
 
 // Тестовый интерфейс и тестовая реализация для генератора
 class ADAPTER_INTERFACE IClass {

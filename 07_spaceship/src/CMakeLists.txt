@@ -23,7 +23,7 @@ add_library(spaceship SHARED
 target_compile_features(spaceship PUBLIC cxx_std_20)
 
 # Подключение сгенерированного кода
-target_include_directories(spaceship PRIVATE "${GENERATED_DIR}")
+target_include_directories(spaceship PRIVATE "${GENERATED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
 add_dependencies(spaceship generate-adapters)
 
 # Protobuf: генерация message.pb.h/.pb.cc в каталог сборки
