@@ -4,6 +4,7 @@
 #include <thread.hpp>
 #include <move.hpp>
 #include <has_velocity.hpp>
+#include <operation.hpp>
 #include <store.hpp>
 #include <chrono>
 #include <deque>
@@ -66,7 +67,7 @@ protected:
         Vector getVelocity() const override { return {}; }
     };
 
-    static std::string ValidPayload(const std::string& item_id, const std::string& operation_id = "op-1") {
+    static std::string ValidPayload(const std::string& item_id, const std::string& operation_id = "move") {
         spaceship::proto::RequestMessage message;
         message.set_game_id("game-1");
         message.set_item_id(item_id);
@@ -81,7 +82,7 @@ protected:
         spaceship::proto::RequestMessage message;
         message.set_game_id("game-1");
         message.set_item_id(item_id);
-        message.set_operation_id("op-1");
+        message.set_operation_id("move");
         (*message.mutable_arguments())["dx"].set_int32_value(dx);
         (*message.mutable_arguments())["dy"].set_int32_value(dy);
         std::string data;
@@ -125,10 +126,7 @@ protected:
         RegisterStore<UniversalItem>(_ioc, "UniversalItem", _item_store);
         _queue_store->Add("MainQueue", _main_queue);
 
-        auto operations = std::make_shared<OperationMap>(OperationMap{{"op-1", "MoveCommand"}, {"create_game", "CreateGameCommand"}, {"create_ship", "CreateShipCommand"}});
-        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Operations", [operations](IoC&, const Arg&) {
-            return operations;
-        })->Execute();
+        RegisterOperations(*_ioc);
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveCommand", [this](IoC&, const Arg&) {
             return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "operation"));
         })->Execute();
@@ -254,7 +252,7 @@ TEST_F(RequestHandlerTest, ZeroVelocityMoveIsSkipped)
     EXPECT_EQ(_main_queue->Size(), 0u);
 }
 
-// неизвестная операция: сообщение коммитится, интерпретатор в главной очереди бросает исключение, команда не создается
+// неизвестная операция: сообщение коммитится, интерпретатор в главной очереди не находит фабрику "Operation.unknown" в IoC
 TEST_F(RequestHandlerTest, UnknownOperationIsSkipped)
 {
     _item_store->Add("ship-1", std::make_shared<UniversalItem>());
@@ -266,7 +264,7 @@ TEST_F(RequestHandlerTest, UnknownOperationIsSkipped)
     EXPECT_TRUE(WaitFinished(1s));
     EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
     ASSERT_EQ(_main_queue->Size(), 1u);
-    EXPECT_THROW(_main_queue->TryPop(0ms)->Execute(), CommandException);
+    EXPECT_THROW(_main_queue->TryPop(0ms)->Execute(), std::runtime_error);
 }
 
 // объект не найден в сторе: интерпретатор в главной очереди бросает исключение, команда не создается

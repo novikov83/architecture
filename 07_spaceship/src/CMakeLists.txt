@@ -18,6 +18,7 @@ add_library(spaceship SHARED
     store.hpp
     adapter.hpp
     thread.hpp thread.cpp
+    operation.hpp operation.cpp
     message.hpp message.cpp
     message.proto
 )

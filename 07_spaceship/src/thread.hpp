@@ -6,7 +6,6 @@
 #include <mutex>
 #include <condition_variable>
 #include <functional>
-#include <map>
 #include <string>
 #include <iostream>
 
@@ -195,10 +194,8 @@ public:
     };
 };
 
-// короткое имя операции из сообщения -> ключ фабрики команды в IoC
-using OperationMap = std::map<std::string, std::string>;
-
-// интерпретатор: по операции из сообщения собирает аргументы и создает команду, которая кладется в очередь игры (move) или в главную очередь (create_game)
+// интерпретатор: по operation_id из сообщения создает команду операции через IoC (ключ "Operation.<operation_id>") и выполняет ее
+// сам не знает об операциях, новая операция добавляется без изменений здесь
 // выполняется в главном потоке, поэтому объекты из стора достаются там же
 class InterpreterCommand: public ICommand {
     IoC&                                    _ioc;
@@ -254,13 +251,14 @@ public:
     _ioc(ioc), _global(std::move(global)), _id(std::move(id)) {}
 
     void Execute() override {
-        auto main_queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue");
-        std::string game_queue = "GameQueue" + _id;
-        auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Create", game_queue);
+        // std::string game_queue = "GameQueue" + _id;
+        auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Create", "GameQueue" + _id);
         auto handler = _ioc.resolve<std::shared_ptr<CommandHandler>>("CommandHandler", queue);
         queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("IoCNewThreadScopeCommand"));
         // auto scope_command =  _ioc.resolve<std::unique_ptr<ICommand>>("IoCNewThreadScopeCommand")
         // _ioc.resolve<std::shared_ptr<ICommand>>("ThreadSafeQueue.Push", game_queue, scope_command)->Execute();
+
+        auto main_queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue");
         main_queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("ThreadCommand.CommandHandler", handler));
 
         std::cout << "GAME with '" + _id + "' created" << std::endl;

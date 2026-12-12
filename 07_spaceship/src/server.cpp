@@ -4,6 +4,7 @@
 
 #include "ioc.hpp"
 #include "thread.hpp"
+#include "operation.hpp"
 #include "store.hpp"
 #include "message.hpp"
 #include "move.hpp"
@@ -74,17 +75,13 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         return std::make_shared<RequestHandler>(ioc, queue, source);
     })->Execute();
 
-    // соответствие короткого имени операции из Kafka и ключа фабрики команды в IoC
-    auto operations = std::make_shared<OperationMap>(OperationMap{{"move", "MoveCommand"}, {"create_game", "CreateGameCommand"}, {"create_ship", "CreateShipCommand"}});
-    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Operations", [operations](IoC&, const Arg& arg){
-        if (arg.size() != 0) {throw std::invalid_argument("Operations expects ()");}
-        return operations;
-    })->Execute();
-
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "InterpreterCommand", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("InterpreterCommand expects (spaceship::proto::RequestMessage)");}
         return std::unique_ptr<ICommand>(std::make_unique<InterpreterCommand>(ioc, arg[0].Get<spaceship::proto::RequestMessage>()));
     })->Execute();
+
+    // операции из Kafka, ключ "Operation.<operation_id>", например "Operation.move"
+    RegisterOperations(*ioc);
 
     // генерированные адаптеры интерфейсов, например "Adapter.IMoving"
     RegisterAdapters(*ioc);
@@ -188,10 +185,6 @@ int main(int argc, char** argv)
     auto request_handler = ioc->resolve<std::shared_ptr<RequestHandler>>("RequestHandler", request_queue, request_source);
     main_queue->Push(ioc->resolve<std::unique_ptr<ICommand>>("ThreadCommand.RequestHandler", request_handler));
 
-    std::cout << "STEP 2" << std::endl;
-    // main_thread.join();
-    std::cout << "STEP 3" << std::endl;
     std::this_thread::sleep_for(30s);
-    std::cout << "STEP 4" << std::endl;
     return 0;
 }
