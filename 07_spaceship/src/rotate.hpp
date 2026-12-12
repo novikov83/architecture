@@ -3,9 +3,10 @@
 #include "vector.hpp"
 #include "universal.hpp"
 #include "command.hpp"
+#include "adapter.hpp"
 
 // интерфейс для объекта, который в данный момент поворачивается
-class IRotating {
+class ADAPTER_INTERFACE IRotating {
 public:
     virtual Vector  getDirection() const = 0;
     virtual void    setDirection(const Vector& v) = 0;

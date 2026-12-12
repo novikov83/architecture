@@ -12,8 +12,14 @@ set(TESTS
     test_fuel
     test_velocity
     test_ioc
+    test_ioc_value
+    test_store
     test_adapter
+    test_has_location
+    test_has_velocity
     test_thread
+    test_request_handler
+    test_protobuf
 )
 
 include(CTest)
@@ -35,6 +41,12 @@ message(STATUS "GENERATED_DIR: ${GENERATED_DIR}")
 
 target_include_directories(test_adapter PRIVATE "${GENERATED_DIR}")
 add_dependencies(test_adapter generate-adapters)
+
+target_include_directories(test_has_location PRIVATE "${GENERATED_DIR}")
+add_dependencies(test_has_location generate-adapters)
+
+target_include_directories(test_has_velocity PRIVATE "${GENERATED_DIR}")
+add_dependencies(test_has_velocity generate-adapters)
 
 # Тесты генератора
 find_package(LLVM REQUIRED CONFIG)
@@ -59,3 +71,32 @@ add_executable(test_generator test_generator.cpp ../generator/generator.cpp)
 target_include_directories(test_generator PRIVATE ../generator)
 target_link_libraries(test_generator PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_generator)
+
+# Интеграционный тест брокера Kafka (нужен cppkafka)
+if(CppKafka_FOUND)
+    add_executable(test_broker test_broker.cpp)
+    target_link_libraries(test_broker PRIVATE CppKafka::cppkafka GTest::gmock_main)
+    target_compile_features(test_broker PUBLIC cxx_std_20)
+
+    # librdkafka тянет ssl/crypto голыми именами; на macOS (Homebrew) их каталога
+    # нет в путях линкера, поэтому добавляем каталог самой librdkafka
+    get_target_property(RDKAFKA_LOCATION RdKafka::rdkafka IMPORTED_LOCATION)
+    if(RDKAFKA_LOCATION)
+        get_filename_component(RDKAFKA_LIB_DIR "${RDKAFKA_LOCATION}" DIRECTORY)
+        target_link_directories(test_broker PRIVATE "${RDKAFKA_LIB_DIR}")
+    endif()
+    gtest_discover_tests(test_broker)
+
+    # TEST_SERVER
+    add_executable(test_server test_server.cpp)
+    target_include_directories(test_server PRIVATE ../src)
+    target_link_libraries(test_server PRIVATE spaceship CppKafka::cppkafka GTest::gmock_main)
+    target_compile_features(test_server PUBLIC cxx_std_20)
+
+    if(RDKAFKA_LOCATION)
+        get_filename_component(RDKAFKA_LIB_DIR "${RDKAFKA_LOCATION}" DIRECTORY)
+        target_link_directories(test_server PRIVATE "${RDKAFKA_LIB_DIR}")
+    endif()
+else()
+    message(STATUS "CppKafka not found: test_broker is disabled")
+endif()

@@ -2,9 +2,10 @@
 #include "vector.hpp"
 #include "universal.hpp"
 #include "command.hpp"
+#include "adapter.hpp"
 
 // интерфейс для объекта, который может менять вектор скорости
-class IChangebleVelocity {
+class ADAPTER_INTERFACE IChangebleVelocity {
 public:
     virtual Vector  getVelocity() const = 0;
     virtual int     getAngleDirection() const = 0;

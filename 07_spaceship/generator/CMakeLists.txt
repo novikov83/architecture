@@ -55,27 +55,34 @@ target_link_libraries(generator PRIVATE clang-cpp LLVM)
 target_compile_features(generator PUBLIC cxx_std_20)
 
 # Директория с интерфейсами
-set(INTERFACES_DIR
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src"
-    # ../src
+get_filename_component(INTERFACES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src" REALPATH)
+
+# Явный список заголовков с ADAPTER_INTERFACE.
+# Генератор не должен парсить остальные заголовки (например, с cppkafka).
+set(INTERFACE_HEADERS
+    ${INTERFACES_DIR}/command.hpp
+    ${INTERFACES_DIR}/fuel.hpp
+    ${INTERFACES_DIR}/move.hpp
+    ${INTERFACES_DIR}/has_location.hpp
+    ${INTERFACES_DIR}/has_velocity.hpp
+    ${INTERFACES_DIR}/rotate.hpp
+    ${INTERFACES_DIR}/velocity.hpp
 )
 
-# Рекурсивно ищем заголовочные файлы
-file(GLOB_RECURSE INTERFACE_HEADERS
+# Проверка: все заголовки с объявлением ADAPTER_INTERFACE должны быть в списке
+file(GLOB_RECURSE ALL_SOURCE_HEADERS
     CONFIGURE_DEPENDS
-
-    ${INTERFACES_DIR}/*.h
     ${INTERFACES_DIR}/*.hpp
-    ${INTERFACES_DIR}/*.hh
-    ${INTERFACES_DIR}/*.hxx
 )
-
-# Проверяем, что файлы найдены.
-if(NOT INTERFACE_HEADERS)
-    message(FATAL_ERROR
-        "No interface headers found in ${INTERFACES_DIR}"
-    )
-endif()
+foreach(HEADER ${ALL_SOURCE_HEADERS})
+    file(READ "${HEADER}" HEADER_CONTENT)
+    string(REGEX MATCH "class ADAPTER_INTERFACE" IS_INTERFACE "${HEADER_CONTENT}")
+    if(IS_INTERFACE AND NOT HEADER IN_LIST INTERFACE_HEADERS)
+        message(FATAL_ERROR
+            "Interface header is not listed in generator/CMakeLists.txt: ${HEADER}"
+        )
+    endif()
+endforeach()
 
 message(STATUS "Found interface headers:")
 

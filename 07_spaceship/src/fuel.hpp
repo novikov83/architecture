@@ -2,8 +2,9 @@
 
 #include "command.hpp"
 #include "universal.hpp"
+#include "adapter.hpp"
 
-class IFuelUsing {
+class ADAPTER_INTERFACE IFuelUsing {
 public:
     virtual int getFuel() const = 0;
     virtual void setFuel(int fuelVelocity) = 0;
