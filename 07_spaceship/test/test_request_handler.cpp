@@ -218,8 +218,8 @@ TEST_F(RequestHandlerTest, OperationCommandGoesToGameQueue)
     auto game_queue = std::make_shared<ThreadSafeQueue>();
     _queue_store->Add("GameQueuegame-1", game_queue);
     auto item = std::make_shared<UniversalItem>();
-    _item_store->Add("ship-1", item);
-    _source->AddPayload(MovePayload("ship-1", -7, 3));
+    _item_store->Add("Ship1", item);
+    _source->AddPayload(MovePayload("1", -7, 3));
     _handler->SoftStop();
 
     StartWorker();
