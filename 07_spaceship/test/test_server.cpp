@@ -76,7 +76,6 @@ protected:
 };
 
 // отправка запроса на создание игры
-// в ответ должен прийти номер игры
 TEST_F(ServerTest, CreateGame)
 {
     spaceship::proto::RequestMessage request_message;
@@ -87,16 +86,12 @@ TEST_F(ServerTest, CreateGame)
 }
 
 // создание игры и корабля с координатами (12, 5)
-// id корабля выдает server, id игры для свежего server - "1"; результат смотрим в логе server
 TEST_F(ServerTest, CreateShip)
 {
     spaceship::proto::RequestMessage create_game;
     create_game.set_operation_id("create_game");
     create_game.set_queue_id(_topic_out);
     Send(create_game);
-
-    // пауза, чтобы server создал очередь игры до обработки create_ship
-    // std::this_thread::sleep_for(1s);
 
     spaceship::proto::RequestMessage create_ship;
     create_ship.set_operation_id("create_ship");
@@ -108,7 +103,6 @@ TEST_F(ServerTest, CreateShip)
 }
 
 // создание игры и корабля, затем движение со скоростью (-7, 3)
-// корабль из (12, 5) должен прийти в (5, 8); результат смотрим в логе server
 TEST_F(ServerTest, MoveShip)
 {
     spaceship::proto::RequestMessage create_game;
@@ -123,9 +117,6 @@ TEST_F(ServerTest, MoveShip)
     (*create_ship.mutable_arguments())["x"].set_int32_value(12);
     (*create_ship.mutable_arguments())["y"].set_int32_value(5);
     Send(create_ship);
-
-    // пауза, чтобы server создал корабль в очереди игры до обработки move
-    std::this_thread::sleep_for(1s);
 
     spaceship::proto::RequestMessage move;
     move.set_operation_id("move");
