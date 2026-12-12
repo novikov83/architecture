@@ -1,6 +1,9 @@
 #include <stdexcept>
+#include <iostream>
+
 #include "move.hpp"
 #include "ioc.hpp"
+#include "log_time.hpp"
 
 // MovingAdapter
 MovingAdapter::MovingAdapter(UniversalItem& obj): _obj(obj)
@@ -48,6 +51,8 @@ void MoveCommand2::Execute()
         throw(std::logic_error(""));
     }
     _obj->setLocation(_obj->getLocation() + v);
+
+    Log() << "MOVE with velocity (" << v.getDx() << ", " << v.getDy() << ")" << std::endl;
 };
 
 // RegisterMovingItemCommands

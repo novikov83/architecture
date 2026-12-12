@@ -20,7 +20,7 @@ public:
     ~OperationCommand() override = default;
 };
 
-// move: скорость из аргументов dx, dy; в очередь игры кладутся установка скорости и движение
+// move: скорость из аргументов dx, dy; в очередь игры кладется StartMoveCommand
 class MoveOperation: public OperationCommand {
 public:
     using OperationCommand::OperationCommand;

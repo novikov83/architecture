@@ -2,10 +2,7 @@
 
 #include <stdexcept>
 
-#include "has_velocity.hpp"
-#include "move.hpp"
 #include "thread.hpp"
-#include <generated.hpp>
 
 namespace {
 // целочисленный аргумент операции из сообщения
@@ -32,17 +29,8 @@ void MoveOperation::Execute()
         throw CommandException("Velocity for move must not be zero");
     }
     auto queue = GameQueue(_ioc, _message);
-    // !!! item может еще быть не создан если он создавался в предыдущей команде,
-    // так как создание идет в очереди игры, а мы сейчас в главной очереди
-    auto item = _ioc.resolve<std::shared_ptr<UniversalItem>>("Store.UniversalItem.Get", _message.item_id());
-
-    auto velocity_adapter = _ioc.resolve<std::shared_ptr<IHasVelocity>>(AdapterKey<IHasVelocity>(), item);
-    auto velocity_command = _ioc.resolve<std::unique_ptr<ICommand>>("SetVelocityCommand", velocity_adapter, velocity);
-    queue->Push(std::move(velocity_command));
-
-    auto move_adapter = _ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), item);
-    auto move_command = _ioc.resolve<std::unique_ptr<ICommand>>("MoveCommand", move_adapter);
-    queue->Push(std::move(move_command));
+    auto command = _ioc.resolve<std::unique_ptr<ICommand>>("StartMoveCommand", _message.game_id(), _message.item_id(), velocity);
+    queue->Push(std::move(command));
 }
 
 void CreateGameOperation::Execute()

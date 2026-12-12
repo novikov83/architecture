@@ -14,9 +14,11 @@
 #include "command.hpp"
 #include "handler.hpp"
 #include "ioc.hpp"
+#include "log_time.hpp"
 #include "message.hpp"
 #include "universal.hpp"
 #include "has_location.hpp"
+#include "vector.hpp"
 
 namespace spaceship::proto {
     class RequestMessage;
@@ -184,7 +186,7 @@ public:
                 command->Execute();
             }
             catch (const std::exception& ex) {
-                std::cout << "EXCEPTION: " << ex.what() << std::endl;
+                Log() << "EXCEPTION: " << ex.what() << std::endl;
                 auto new_command = _exception_handler.Handle(std::move(command), ex);
                 if (new_command) {
                     _queue->Push(std::move(new_command));
@@ -261,7 +263,7 @@ public:
         auto main_queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue");
         main_queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("ThreadCommand.CommandHandler", handler));
 
-        std::cout << "GAME with '" + _id + "' created" << std::endl;
+        Log() << "GAME with '" + _id + "' created" << std::endl;
     }
     ~CreateGameCommand() override = default;
 };
@@ -278,4 +280,19 @@ public:
 
     void Execute() override;
     ~CreateShipCommand() override = default;
+};
+
+// команда движения: объект берется из стора по id в потоке игры,
+// в очередь игры кладутся установка скорости и движение
+class StartMoveCommand: public ICommand {
+    IoC&                        _ioc;
+    std::string                 _game_id;
+    std::string                 _item_id;
+    Vector                      _velocity;
+public:
+    StartMoveCommand(IoC& ioc, std::string game_id, std::string item_id, Vector velocity):
+    _ioc(ioc), _game_id(std::move(game_id)), _item_id(std::move(item_id)), _velocity(velocity) {}
+
+    void Execute() override;
+    ~StartMoveCommand() override = default;
 };

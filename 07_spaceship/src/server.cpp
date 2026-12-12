@@ -154,6 +154,11 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         return std::unique_ptr<ICommand>(std::make_unique<CreateShipCommand>(ioc, arg[0].Get<Point>()));
     })->Execute();
 
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "StartMoveCommand", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 3) {throw std::invalid_argument("StartMoveCommand expects (std::string game_id, std::string item_id, Vector velocity)");}
+        return std::unique_ptr<ICommand>(std::make_unique<StartMoveCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::string>(), arg[2].Get<Vector>()));
+    })->Execute();
+
     std::shared_ptr<int> next_ship_id = std::make_shared<int>(0);
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextShipId", [next_ship_id](IoC&, const Arg& arg) {
         if (arg.size() != 0) {throw std::invalid_argument("NextShipId expects ()");}

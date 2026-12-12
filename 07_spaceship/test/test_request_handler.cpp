@@ -154,6 +154,9 @@ protected:
             return std::unique_ptr<ICommand>(std::make_unique<RecordCommand>(_events, "create ship "
                 + std::to_string(location.getX()) + " " + std::to_string(location.getY())));
         })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "StartMoveCommand", [](IoC& ioc, const Arg& arg) {
+            return std::unique_ptr<ICommand>(std::make_unique<StartMoveCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::string>(), arg[2].Get<Vector>()));
+        })->Execute();
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "InterpreterCommand", [](IoC& ioc, const Arg& arg) {
             return std::unique_ptr<ICommand>(std::make_unique<InterpreterCommand>(ioc, arg[0].Get<spaceship::proto::RequestMessage>()));
         })->Execute();
@@ -208,8 +211,8 @@ TEST_F(RequestHandlerTest, BrokenMessageIsCommittedAndSkipped)
     EXPECT_EQ(_events, (std::vector<std::string>{"commit", "cmd 1"}));
 }
 
-// интерпретатор кладется в главную очередь, там он создает команды операции с аргументами и кладет их в очередь игры:
-// сначала установка скорости, затем движение
+// интерпретатор кладется в главную очередь, там он создает StartMoveCommand и кладет ее в очередь игры;
+// StartMoveCommand в потоке игры кладет установку скорости и движение
 TEST_F(RequestHandlerTest, OperationCommandGoesToGameQueue)
 {
     auto game_queue = std::make_shared<ThreadSafeQueue>();
@@ -226,9 +229,13 @@ TEST_F(RequestHandlerTest, OperationCommandGoesToGameQueue)
     ASSERT_EQ(_main_queue->Size(), 1u);
 
     _main_queue->TryPop(0ms)->Execute();
+    ASSERT_EQ(game_queue->Size(), 1u);
+    EXPECT_EQ(_main_queue->Size(), 0u);
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
+
+    game_queue->TryPop(0ms)->Execute();
     EXPECT_EQ(_adapted_item, item);
     ASSERT_EQ(game_queue->Size(), 2u);
-    EXPECT_EQ(_main_queue->Size(), 0u);
     EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
 
     game_queue->TryPop(0ms)->Execute();
@@ -267,9 +274,12 @@ TEST_F(RequestHandlerTest, UnknownOperationIsSkipped)
     EXPECT_THROW(_main_queue->TryPop(0ms)->Execute(), std::runtime_error);
 }
 
-// объект не найден в сторе: интерпретатор в главной очереди бросает исключение, команда не создается
+// объект не найден в сторе: интерпретатор в главной очереди создает StartMoveCommand,
+// а в очереди игры она бросает исключение, команды скорости и движения не создаются
 TEST_F(RequestHandlerTest, MissingItemIsSkipped)
 {
+    auto game_queue = std::make_shared<ThreadSafeQueue>();
+    _queue_store->Add("GameQueuegame-1", game_queue);
     _source->AddPayload(MovePayload("ship-404", -7, 3));
     _handler->SoftStop();
 
@@ -278,8 +288,12 @@ TEST_F(RequestHandlerTest, MissingItemIsSkipped)
     EXPECT_TRUE(WaitFinished(1s));
     EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
     ASSERT_EQ(_main_queue->Size(), 1u);
-    EXPECT_THROW(_main_queue->TryPop(0ms)->Execute(), std::out_of_range);
-    EXPECT_EQ(_main_queue->Size(), 0u);
+    _main_queue->TryPop(0ms)->Execute();
+    ASSERT_EQ(game_queue->Size(), 1u);
+
+    EXPECT_THROW(game_queue->TryPop(0ms)->Execute(), std::out_of_range);
+    EXPECT_EQ(game_queue->Size(), 0u);
+    EXPECT_EQ(_events, (std::vector<std::string>{"commit"}));
 }
 
 // create_game не требует объекта в сторе: интерпретатор сразу выполняет CreateGameCommand с id из NextGameId, очередь не используется

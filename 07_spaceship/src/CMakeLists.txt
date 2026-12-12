@@ -15,6 +15,7 @@ add_library(spaceship SHARED
     macro.hpp
     velocity.cpp velocity.hpp
     ioc.hpp
+    log_time.hpp
     store.hpp
     adapter.hpp
     thread.hpp thread.cpp

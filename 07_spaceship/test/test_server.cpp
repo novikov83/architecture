@@ -43,13 +43,20 @@ protected:
         };
     }
 
+    // общий producer для всех тестов: создается при первом обращении
+    cppkafka::Producer& SharedProducer()
+    {
+        static cppkafka::Producer producer(ProducerConfig());
+        return producer;
+    }
+
     // отправка запроса в топик для входящих сообщений
     void Send(const spaceship::proto::RequestMessage& request_message)
     {
         std::string value;
         ASSERT_TRUE(request_message.SerializeToString(&value));
 
-        cppkafka::Producer producer(ProducerConfig());
+        cppkafka::Producer& producer = SharedProducer();
         producer.produce(cppkafka::MessageBuilder(_topic_in).key(_key).payload(value));
         producer.flush(10s);
     }
@@ -58,7 +65,7 @@ protected:
     void SetUp() override
     {
         try {
-            cppkafka::Producer producer(ProducerConfig());
+            cppkafka::Producer& producer = SharedProducer();
             producer.set_log_level(cppkafka::LogLevel::LogEmerg);
             producer.get_metadata(true, 3s);
         }

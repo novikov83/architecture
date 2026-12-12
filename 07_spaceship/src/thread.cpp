@@ -4,6 +4,9 @@
 
 #include <message.pb.h>
 #include <generated.hpp>
+#include "has_velocity.hpp"
+#include "move.hpp"
+#include "log_time.hpp"
 
 void CreateShipCommand::Execute()
 {
@@ -12,7 +15,23 @@ void CreateShipCommand::Execute()
     auto adapter = _ioc.resolve<std::shared_ptr<IHasLocation>>(AdapterKey<IHasLocation>(), obj);
     auto command = _ioc.resolve<std::unique_ptr<ICommand>>("SetLocationCommand", adapter, _location);
     command->Execute();
-    std::cout << "SHIP with '" << id << "' created at (" << _location.getX() << ", " << _location.getY() << ")" << std::endl;
+    Log() << "SHIP with '" << id << "' created at (" << _location.getX() << ", " << _location.getY() << ")" << std::endl;
+}
+
+void StartMoveCommand::Execute()
+{
+    auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "GameQueue" + _game_id);
+    auto item = _ioc.resolve<std::shared_ptr<UniversalItem>>("Store.UniversalItem.Get", "Ship" + _item_id);
+
+    auto velocity_adapter = _ioc.resolve<std::shared_ptr<IHasVelocity>>(AdapterKey<IHasVelocity>(), item);
+    auto velocity_command = _ioc.resolve<std::unique_ptr<ICommand>>("SetVelocityCommand", velocity_adapter, _velocity);
+    queue->Push(std::move(velocity_command));
+
+    auto move_adapter = _ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), item);
+    auto move_command = _ioc.resolve<std::unique_ptr<ICommand>>("MoveCommand", move_adapter);
+    queue->Push(std::move(move_command));
+
+    Log() << "SHIP with '" << _item_id << "' start moving with velocity (" << _velocity.getDx() << ", " << _velocity.getDy() << ")" << std::endl;
 }
 
 InterpreterCommand::InterpreterCommand(IoC& ioc, spaceship::proto::RequestMessage message):
@@ -44,10 +63,12 @@ void RequestHandler::Worker()
                 break;
             }
             _source->Commit();
+            Log() << "New kafka message" << std::endl;
 
             spaceship::proto::RequestMessage message;
             if (message.ParseFromString(*payload)) {
                 main_queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("InterpreterCommand", message));
+                Log() << "Pushed kafka message" << std::endl;
             }
         }
 
@@ -61,7 +82,7 @@ void RequestHandler::Worker()
                 command->Execute();
             }
             catch (const std::exception& ex) {
-                std::cout << "EXCEPTION: " << ex.what() << std::endl;
+                Log() << "EXCEPTION: " << ex.what() << std::endl;
                 auto new_command = _exception_handler.Handle(std::move(command), ex);
                 if (new_command) {
                     _queue->Push(std::move(new_command));
