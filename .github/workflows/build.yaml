@@ -123,6 +123,7 @@ jobs:
           gcovr -r . build-coverage \
               --filter 04_tdd/src \
               --filter 07_spaceship/src \
+              --gcov-ignore-parse-errors negative_hits.warn_once_per_file \
               --txt \
               --markdown-summary coverage.md
           cat coverage.md >> "$GITHUB_STEP_SUMMARY"
