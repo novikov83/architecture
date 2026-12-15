@@ -20,5 +20,6 @@ public:
 private:
     std::string get_namespace(const clang::DeclContext* context) const;
     std::string get_header_path(clang::SourceLocation location) const;
+    bool is_marked(const clang::CXXRecordDecl* declaration) const;
     MethodInfo parse_method(const clang::CXXMethodDecl* method) const;
 };

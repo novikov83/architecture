@@ -1,6 +1,7 @@
 #include "ast_analyzer.hpp"
 
 #include <clang/Basic/SourceManager.h>
+#include <clang/AST/Attr.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/PrettyPrinter.h>
 #include <clang/AST/Type.h>
@@ -37,8 +38,18 @@ bool AstAnalyzer::VisitCXXRecordDecl(clang::CXXRecordDecl* declaration)
         return true;
     }
 
+    // Пропускаем классы без метки ADAPTER_INTERFACE
+    if (!is_marked(declaration)) {
+        return true;
+    }
+
     // Пропускаем лямбды
     if (declaration->isLambda()) {
+        return true;
+    }
+
+    // Адаптер наследует класс и создаёт его по умолчанию, поэтому без конструктора по умолчанию адаптер не скомпилируется
+    if (!declaration->hasDefaultConstructor()) {
         return true;
     }
 
@@ -120,6 +131,17 @@ std::string AstAnalyzer::get_header_path(clang::SourceLocation location) const
     location = source_manager.getSpellingLoc(location);
 
     return source_manager.getFilename(location).str();
+}
+
+bool AstAnalyzer::is_marked(const clang::CXXRecordDecl* declaration) const
+{
+    for (const auto* attribute : declaration->specific_attrs<clang::AnnotateAttr>()) {
+        if (attribute->getAnnotation() == "adapter") {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 MethodInfo AstAnalyzer::parse_method(const clang::CXXMethodDecl* method) const

@@ -1,13 +1,28 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <queue>
 #include <mutex>
 #include <condition_variable>
 #include <functional>
+#include <string>
+#include <iostream>
+
+#include <message.pb.h>
 
 #include "command.hpp"
 #include "handler.hpp"
+#include "ioc.hpp"
+#include "log_time.hpp"
+#include "message.hpp"
+#include "universal.hpp"
+#include "has_location.hpp"
+#include "vector.hpp"
+
+namespace spaceship::proto {
+    class RequestMessage;
+}
 
 // потокобезопасная очередь комманд
 // SPSC - Single Producer Single Consumer
@@ -54,7 +69,7 @@ public:
     {
         std::unique_lock lock(_mutex);
         if (_queue.empty()) {
-            bool got = _cv.wait(lock, timeout, [this] {
+            _cv.wait_for(lock, timeout, [this] {
                 return (!_queue.empty() || _stopped);
             });
             if (_queue.empty()) {
@@ -91,10 +106,11 @@ public:
     }
 };
 
-// обработчик команд из очереди
-class CommandHandler
+// базовый обработчик команд из очереди
+class IHandler
 {
-    ThreadSafeQueue&    _queue;
+protected:
+    std::shared_ptr<ThreadSafeQueue> _queue;
     ExceptionHandler    _exception_handler;
     std::mutex          _mutex;
     bool                _hard_stopped{false};
@@ -110,7 +126,8 @@ class CommandHandler
     }
 
 public:
-    CommandHandler(ThreadSafeQueue& queue): _queue(queue) {}
+    IHandler(std::shared_ptr<ThreadSafeQueue> queue): _queue(std::move(queue)) {}
+    virtual ~IHandler() = default;
 
     // добавление обработчика для сочетания "тип команды" + "тип исключения"
     template<typename COMMAND, typename EXCEPTION, typename NEW_COMMAND>
@@ -126,7 +143,7 @@ public:
         }
         // добавляем пустую команду в очередь,
         // чтобы выйти из Pop() если очередь пуста
-        _queue.Push(std::make_unique<EmptyCommand>());
+        _queue->Push(std::make_unique<EmptyCommand>());
     }
 
     // мягкая остановка: выполняем все команды из очереди и только потом выходим
@@ -137,18 +154,28 @@ public:
         }
         // добавляем пустую команду в очередь,
         // чтобы выйти из Pop() если очередь пуста
-        _queue.Push(std::make_unique<EmptyCommand>());
+        _queue->Push(std::make_unique<EmptyCommand>());
     }
 
-    void Worker() {
+    // цикл обработки команд из очереди
+    virtual void Worker() = 0;
+};
+
+// обработчик команд из очереди
+class CommandHandler: public IHandler
+{
+public:
+    using IHandler::IHandler;
+
+    void Worker() override {
         while (!IsHardStopped()) {
-            if (IsSoftStopped() && _queue.Empty()) {
+            if (IsSoftStopped() && _queue->Empty()) {
                 break;
             }
 
             std::unique_ptr<ICommand> command;
 
-            command = _queue.Pop();
+            command = _queue->Pop();
 
             // hard stop мог прийти, пока ждали Pop()
             if (IsHardStopped()) {
@@ -159,29 +186,113 @@ public:
                 command->Execute();
             }
             catch (const std::exception& ex) {
+                Log() << "EXCEPTION: " << ex.what() << std::endl;
                 auto new_command = _exception_handler.Handle(std::move(command), ex);
                 if (new_command) {
-                    _queue.Push(std::move(new_command));
+                    _queue->Push(std::move(new_command));
                 }
             }
         }
     };
 };
 
-class HardStopCommand: public ICommand {
-    CommandHandler& _handler;
+// интерпретатор: по operation_id из сообщения создает команду операции через IoC (ключ "Operation.<operation_id>") и выполняет ее
+// сам не знает об операциях, новая операция добавляется без изменений здесь
+// выполняется в главном потоке, поэтому объекты из стора достаются там же
+class InterpreterCommand: public ICommand {
+    IoC&                                    _ioc;
+    spaceship::proto::RequestMessage        _message;
 public:
-    HardStopCommand(CommandHandler& handler): _handler(handler) {}
+    InterpreterCommand(IoC& ioc, spaceship::proto::RequestMessage message);
+
+    void Execute() override;
+    ~InterpreterCommand() override = default;
+};
+
+// обработчик внешних запросов (входящая очередь Kafka)
+class RequestHandler: public IHandler
+{
+    IoC&                                    _ioc;
+    std::shared_ptr<IMessageSource>         _source;
+
+public:
+    RequestHandler(IoC& ioc, std::shared_ptr<ThreadSafeQueue> queue, std::shared_ptr<IMessageSource> source):
+        IHandler(std::move(queue)),
+        _ioc(ioc),
+        _source(std::move(source)) {}
+
+    void Worker() override;
+};
+
+class HardStopCommand: public ICommand {
+    IHandler& _handler;
+public:
+    HardStopCommand(IHandler& handler): _handler(handler) {}
     void Execute() override {
         _handler.HardStop();
     }
 };
 
 class SoftStopCommand: public ICommand {
-    CommandHandler& _handler;
+    IHandler& _handler;
 public:
-    SoftStopCommand(CommandHandler& handler): _handler(handler) {}
+    SoftStopCommand(IHandler& handler): _handler(handler) {}
     void Execute() override {
         _handler.SoftStop();
     }
+};
+
+// команда создания игры: очередь игры сохраняется в стор по id,
+// в ней первой стоит создание скоупа потока, затем поток запускается через главную очередь
+class CreateGameCommand: public ICommand {
+    IoC&                                _ioc;
+    std::shared_ptr<Scope>              _global;
+    std::string                         _id;
+public:
+    CreateGameCommand(IoC& ioc, std::shared_ptr<Scope> global, std::string id):
+    _ioc(ioc), _global(std::move(global)), _id(std::move(id)) {}
+
+    void Execute() override {
+        // std::string game_queue = "GameQueue" + _id;
+        auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Create", "GameQueue" + _id);
+        auto handler = _ioc.resolve<std::shared_ptr<CommandHandler>>("CommandHandler", queue);
+        queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("IoCNewThreadScopeCommand"));
+        // auto scope_command =  _ioc.resolve<std::unique_ptr<ICommand>>("IoCNewThreadScopeCommand")
+        // _ioc.resolve<std::shared_ptr<ICommand>>("ThreadSafeQueue.Push", game_queue, scope_command)->Execute();
+
+        auto main_queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Get", "MainQueue");
+        main_queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("ThreadCommand.CommandHandler", handler));
+
+        Log() << "GAME with '" + _id + "' created" << std::endl;
+    }
+    ~CreateGameCommand() override = default;
+};
+
+// команда создания корабля: объект создается через фабрику SpaceShip, координаты задаются через адаптер IHasLocation,
+// объект сохраняется в сторе по id. Выполняется в потоке игры
+class CreateShipCommand: public ICommand {
+    // std::shared_ptr<IMoving>    _obj;
+    IoC&                        _ioc;
+    Point                       _location;
+public:
+    CreateShipCommand(IoC& ioc, Point location):
+    _ioc(ioc), _location(location) {}
+
+    void Execute() override;
+    ~CreateShipCommand() override = default;
+};
+
+// команда движения: объект берется из стора по id в потоке игры,
+// в очередь игры кладутся установка скорости и движение
+class StartMoveCommand: public ICommand {
+    IoC&                        _ioc;
+    std::string                 _game_id;
+    std::string                 _item_id;
+    Vector                      _velocity;
+public:
+    StartMoveCommand(IoC& ioc, std::string game_id, std::string item_id, Vector velocity):
+    _ioc(ioc), _game_id(std::move(game_id)), _item_id(std::move(item_id)), _velocity(velocity) {}
+
+    void Execute() override;
+    ~StartMoveCommand() override = default;
 };

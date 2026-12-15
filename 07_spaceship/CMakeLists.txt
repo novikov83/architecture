@@ -1,3 +1,5 @@
+find_package(CppKafka REQUIRED)
+
 add_subdirectory(generator)
 add_subdirectory(src)
 

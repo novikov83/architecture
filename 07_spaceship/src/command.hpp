@@ -6,10 +6,10 @@
 #include <functional>
 
 #include "exception.hpp"
-// #include "common.hpp"
+#include "adapter.hpp"
 
 // интерфейс для объекта, который является командой
-class ICommand {
+class ADAPTER_INTERFACE ICommand {
 public:
     virtual void Execute() = 0;
     virtual ~ICommand() = default;
@@ -105,7 +105,7 @@ public:
 
 // команда стартующая worker в новом потоке
 class ThreadCommand : public ICommand {
-    std::function<void()> _worker;
+    std::function<void()>   _worker;
 
 public:
     template<typename T>

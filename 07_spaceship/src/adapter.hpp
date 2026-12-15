@@ -2,6 +2,14 @@
 
 #include <string>
 
+// Метка для генератора адаптеров: генерируются только помеченные интерфейсы.
+// GCC не знает атрибут annotate, поэтому под ним макрос пустой
+#if defined(__clang__)
+#define ADAPTER_INTERFACE __attribute__((annotate("adapter")))
+#else
+#define ADAPTER_INTERFACE
+#endif
+
 template<typename T>
 struct AdapterName;
 

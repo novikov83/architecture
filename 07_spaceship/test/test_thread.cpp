@@ -36,7 +36,7 @@ using namespace std::chrono_literals;
 
 class ThreadTest: public ::testing::Test {
 protected:
-    ThreadSafeQueue     _main_queue;
+    std::shared_ptr<ThreadSafeQueue> _main_queue = std::make_shared<ThreadSafeQueue>();
     CommandHandler      _main_handler{_main_queue};
     std::thread         _thread;
 
@@ -56,12 +56,12 @@ protected:
 // Проверка обычной работы по созданию объектов
 TEST_F(ThreadTest, CommandHandler)
 {
-    ThreadSafeQueue queue;
+    auto            queue = std::make_shared<ThreadSafeQueue>();
     CommandHandler  handler(queue);
     // ThreadCommand   thread_command{[&handler](){
     //     handler.Worker();
     // }};
-    _main_queue.Push(std::make_unique<ThreadCommand>([&handler](){
+    _main_queue->Push(std::make_unique<ThreadCommand>([&handler](){
         handler.Worker();
     }));
     // thread_command.Execute();
@@ -119,7 +119,7 @@ protected:
         }
     };
 
-    ThreadSafeQueue _queue;
+    std::shared_ptr<ThreadSafeQueue> _queue = std::make_shared<ThreadSafeQueue>();
     CommandHandler  _handler{_queue};
     TestEvent       _finished;
     std::thread     _thread;
@@ -143,8 +143,8 @@ protected:
 TEST_F(StopTest, HardStopSkipsQueuedCommands)
 {
     std::atomic_int executed{0};
-    _queue.Push(std::make_unique<HardStopCommand>(_handler));
-    _queue.Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<HardStopCommand>(_handler));
+    _queue->Push(std::make_unique<CountCommand>(executed));
 
     StartWorker();
 
@@ -166,10 +166,10 @@ TEST_F(StopTest, HardStopWakesIdleWorker)
 TEST_F(StopTest, SoftStopRunsAllQueuedCommands)
 {
     std::atomic_int executed{0};
-    _queue.Push(std::make_unique<CountCommand>(executed));
-    _queue.Push(std::make_unique<SoftStopCommand>(_handler));
-    _queue.Push(std::make_unique<CountCommand>(executed));
-    _queue.Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<SoftStopCommand>(_handler));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<CountCommand>(executed));
 
     StartWorker();
 
@@ -182,9 +182,9 @@ TEST_F(StopTest, SoftStopWaitsForRunningCommand)
 {
     TestEvent       gate;
     std::atomic_int executed{0};
-    _queue.Push(std::make_unique<WaitCommand>(gate));
-    _queue.Push(std::make_unique<SoftStopCommand>(_handler));
-    _queue.Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<WaitCommand>(gate));
+    _queue->Push(std::make_unique<SoftStopCommand>(_handler));
+    _queue->Push(std::make_unique<CountCommand>(executed));
 
     StartWorker();
 
