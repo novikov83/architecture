@@ -1,6 +1,7 @@
 #include <iostream>
 #include <memory>
-#include <chrono>
+#include <csignal>
+#include <pthread.h>
 
 #include "ioc.hpp"
 #include "thread.hpp"
@@ -12,8 +13,6 @@
 #include "spaceship.hpp"
 #include "generated.hpp"
 #include "register.hpp"
-
-using namespace std::chrono_literals;
 
 void RegisterFactories(std::shared_ptr<IoC>& ioc)
 {
@@ -174,6 +173,13 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
 
 int main(int argc, char** argv)
 {
+    // сигналы блокируются до создания потоков: они наследуют маску, и сигнал достается только через sigwait
+    sigset_t stop_signals;
+    sigemptyset(&stop_signals);
+    sigaddset(&stop_signals, SIGINT);
+    sigaddset(&stop_signals, SIGTERM);
+    pthread_sigmask(SIG_BLOCK, &stop_signals, nullptr);
+
     std::shared_ptr<IoC> ioc;
 
     RegisterFactories(ioc);
@@ -190,6 +196,9 @@ int main(int argc, char** argv)
     auto request_handler = ioc->resolve<std::shared_ptr<RequestHandler>>("RequestHandler", request_queue, request_source);
     main_queue->Push(ioc->resolve<std::unique_ptr<ICommand>>("ThreadCommand.RequestHandler", request_handler));
 
-    std::this_thread::sleep_for(30s);
+    // потоки отсоединены, поэтому main ждет сигнала остановки (Ctrl+C или docker stop)
+    int signal = 0;
+    sigwait(&stop_signals, &signal);
+    Log() << "SERVER stopped by signal " << signal << std::endl;
     return 0;
 }
