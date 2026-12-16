@@ -75,7 +75,8 @@ gtest_discover_tests(test_generator)
 # Интеграционный тест брокера Kafka (нужен cppkafka)
 if(CppKafka_FOUND)
     add_executable(test_broker test_broker.cpp)
-    target_link_libraries(test_broker PRIVATE CppKafka::cppkafka GTest::gmock_main)
+    target_include_directories(test_broker PRIVATE ../src)
+    target_link_libraries(test_broker PRIVATE spaceship CppKafka::cppkafka GTest::gmock_main)
     target_compile_features(test_broker PUBLIC cxx_std_20)
 
     # librdkafka тянет ssl/crypto голыми именами; на macOS (Homebrew) их каталога

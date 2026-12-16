@@ -32,6 +32,13 @@ TEST_F(ThreadSafeQueueTest, OneMessage)
     EXPECT_EQ(get_id(command_in.get()), "Command_1");
 }
 
+// после остановки очереди Pop() на пустой очереди не ждет и возвращает nullptr
+TEST_F(ThreadSafeQueueTest, PopReturnsNullAfterStop)
+{
+    _queue.Stop();
+    EXPECT_EQ(_queue.Pop(), nullptr);
+}
+
 using namespace std::chrono_literals;
 
 class ThreadTest: public ::testing::Test {
@@ -118,6 +125,20 @@ protected:
             _gate.Wait();
         }
     };
+    // бросает исключение только при первом выполнении
+    class ThrowOnceCommand: public ICommand {
+        std::atomic_int& _counter;
+        bool _thrown = false;
+    public:
+        ThrowOnceCommand(std::atomic_int& counter): _counter(counter) {}
+        void Execute() override {
+            if (!_thrown) {
+                _thrown = true;
+                throw SendException("first run failed");
+            }
+            ++_counter;
+        }
+    };
 
     std::shared_ptr<ThreadSafeQueue> _queue = std::make_shared<ThreadSafeQueue>();
     CommandHandler  _handler{_queue};
@@ -156,10 +177,26 @@ TEST_F(StopTest, HardStopSkipsQueuedCommands)
 TEST_F(StopTest, HardStopWakesIdleWorker)
 {
     StartWorker();
+    // даем потоку дойти до ожидания в Pop(), иначе он выйдет по проверке в начале цикла
+    std::this_thread::sleep_for(10ms);
 
     _handler.HardStop();
 
     EXPECT_TRUE(_finished.WaitFor(1s));
+}
+
+// исключение в команде: обработчик ставит в очередь повторитель, и команда выполняется повторно
+TEST_F(StopTest, ExceptionRunsRepeatCommand)
+{
+    std::atomic_int executed{0};
+    _handler.AddException<ThrowOnceCommand, SendException, FirstRepeatCommand>();
+    _queue->Push(std::make_unique<ThrowOnceCommand>(executed));
+    _queue->Push(std::make_unique<SoftStopCommand>(_handler));
+
+    StartWorker();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(executed, 1);
 }
 
 // soft stop: поток завершается, когда очередь пуста, и все команды выполнены

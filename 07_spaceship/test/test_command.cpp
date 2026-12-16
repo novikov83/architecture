@@ -180,6 +180,17 @@ TEST_F(CommandQueueTest, StdExceptionCaught)
     EXPECT_EQ(CountingHandlerCommand::executed.load(), 1);
 }
 
+// IException отдает переданное сообщение через what(), в том числе через базовый std::exception
+TEST(ExceptionTest, WhatReturnsMessage)
+{
+    SendException send("send failed");
+    CommandException command("command failed");
+
+    const std::exception& base = send;
+    EXPECT_STREQ(base.what(), "send failed");
+    EXPECT_STREQ(command.what(), "command failed");
+}
+
 // !!! такое пока не получилось реализовать
 // чтобы на любую команду и/или любое исключение ставить в очередь конкретную команду
 TEST_F(CommandQueueTest, AnyException)
