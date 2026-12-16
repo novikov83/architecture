@@ -52,9 +52,7 @@ protected:
 
     // метод вызываемый после теста
     void TearDown() override {
-        // дадим время поработать
-        std::this_thread::sleep_for(1ms);
-
+        // Stop дождется выполнения всех команд в очереди
         _queue.Stop();
     };
 };

@@ -112,23 +112,29 @@ public:
             std::lock_guard lock(_mutex);
             _stopped = true;
         }
-        Push(std::make_unique<StopCommand>());
+        _cv.notify_one();
         _thread.join();
     }
 
 private:
     void Worker() {
         // ExceptionHandler handler;
-        while (!_stopped) {
+        while (true) {
             std::unique_ptr<ICommand> command;
 
             {
                 std::unique_lock lock(_mutex);
 
-                // ожидание появления новой команды
+                // ожидание появления новой команды или остановки
                 _cv.wait(lock, [this] {
-                    return !_queue.empty();
+                    return !_queue.empty() || _stopped;
                 });
+
+                // остановка выполняется только когда очередь пуста,
+                // чтобы команды, поставленные при обработке исключений, тоже были выполнены
+                if (_queue.empty()) {
+                    return;
+                }
 
                 command = std::move(_queue.front());
                 _queue.pop();
@@ -140,7 +146,7 @@ private:
             catch (const std::exception& ex) {
                 auto new_command = _exception_handler.Handle(std::move(command), ex);
                 if (new_command) {
-                    _queue.push(std::move(new_command));
+                    Push(std::move(new_command));
                 }
             }
         }
