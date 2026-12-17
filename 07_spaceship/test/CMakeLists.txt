@@ -19,6 +19,7 @@ set(TESTS
     test_has_velocity
     test_thread
     test_request_handler
+    test_requeue
     test_protobuf
 )
 

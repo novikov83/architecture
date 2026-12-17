@@ -10,6 +10,7 @@
 #include "message.hpp"
 #include "move.hpp"
 #include "has_velocity.hpp"
+#include "requeue.hpp"
 #include "spaceship.hpp"
 #include "generated.hpp"
 #include "register.hpp"
@@ -49,7 +50,8 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
 
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CommandHandler", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("CommandHandler expects (std::shared_ptr<ThreadSafeQueue>>)");}
-        std::shared_ptr<ThreadSafeQueue> queue = arg[0].Get<std::shared_ptr<ThreadSafeQueue>>();
+        // std::shared_ptr<ThreadSafeQueue> queue = arg[0].Get<std::shared_ptr<ThreadSafeQueue>>();
+        auto queue = arg[0].Get<std::shared_ptr<ThreadSafeQueue>>();
         // auto queue = ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("ThreadSafeQueue");
         return std::make_shared<CommandHandler>(queue);
     })->Execute();
@@ -156,6 +158,11 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "StartMoveCommand", [](IoC& ioc, const Arg& arg) {
         if (arg.size() != 3) {throw std::invalid_argument("StartMoveCommand expects (std::string game_id, std::string item_id, Vector velocity)");}
         return std::unique_ptr<ICommand>(std::make_unique<StartMoveCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::string>(), arg[2].Get<Vector>()));
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "RequeueCommand", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 2) {throw std::invalid_argument("RequeueCommand expects (std::string queue_name, std::shared_ptr<ICommand> command)");}
+        return std::unique_ptr<ICommand>(std::make_unique<RequeueCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::shared_ptr<ICommand>>()));
     })->Execute();
 
     std::shared_ptr<int> next_ship_id = std::make_shared<int>(0);
