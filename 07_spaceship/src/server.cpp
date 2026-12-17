@@ -176,6 +176,20 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         std::shared_ptr<Scope> global = ioc._scope;
         return std::unique_ptr<ICommand>(std::make_unique<IoCNewThreadScopeCommand>(ioc, global));
     })->Execute();
+
+    // фабрика команды регистрации SleepState: каждая игра выполняет ее в своем потоке и получает свой state
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SleepStateRegister", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 0) {throw std::invalid_argument("SleepStateRegister expects ()");}
+        std::shared_ptr<SleepState> state = std::make_shared<SleepState>();
+        return std::unique_ptr<ICommand>(std::make_unique<IoCRegisterCommand>(ioc, "SleepState", [state](IoC&, const Arg&) {
+            return state;
+        }));
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SleepCommand", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 0) {throw std::invalid_argument("SleepCommand expects ()");}
+        return std::unique_ptr<ICommand>(std::make_unique<SleepCommand>(ioc));
+    })->Execute();
 }
 
 int main(int argc, char** argv)

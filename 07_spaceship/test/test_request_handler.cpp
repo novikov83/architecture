@@ -473,8 +473,8 @@ TEST_F(RequestHandlerTest, ExceptionRunsRepeatCommand)
     EXPECT_EQ(_events, (std::vector<std::string>{"fail", "retry"}));
 }
 
-// CreateGameCommand создает очередь игры в сторе, ставит в нее создание скоупа потока
-// и кладет в главную очередь команду запуска обработчика игры
+// CreateGameCommand создает очередь игры в сторе, ставит в нее создание скоупа потока,
+// регистрацию SleepState и сон по кругу, и кладет в главную очередь команду запуска обработчика игры
 TEST_F(RequestHandlerTest, CreateGameCommandRegistersGameQueue)
 {
     _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadSafeQueue", [](IoC&, const Arg&) {
@@ -493,9 +493,19 @@ TEST_F(RequestHandlerTest, CreateGameCommandRegistersGameQueue)
         return std::unique_ptr<ICommand>(std::make_unique<IoCNewThreadScopeCommand>(ioc, _root_scope));
     })->Execute();
 
+    _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SleepStateRegister", [](IoC&, const Arg&) {
+        return std::unique_ptr<ICommand>(std::make_unique<EmptyCommand>());
+    })->Execute();
+    _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SleepCommand", [](IoC&, const Arg&) {
+        return std::unique_ptr<ICommand>(std::make_unique<EmptyCommand>());
+    })->Execute();
+    _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "RequeueCommand", [](IoC&, const Arg&) {
+        return std::unique_ptr<ICommand>(std::make_unique<EmptyCommand>());
+    })->Execute();
+
     CreateGameCommand(*_ioc, _root_scope, "1").Execute();
 
     auto game_queue = _queue_store->Get("GameQueue1");
-    EXPECT_EQ(game_queue->Size(), 1u);
+    EXPECT_EQ(game_queue->Size(), 3u);
     EXPECT_EQ(_main_queue->Size(), 1u);
 }

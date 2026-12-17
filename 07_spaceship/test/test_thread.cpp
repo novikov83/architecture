@@ -241,3 +241,48 @@ TEST_F(StopTest, SoftStopWakesIdleWorker)
 
     EXPECT_TRUE(_finished.WaitFor(1s));
 }
+
+// SleepCommand берет SleepState из IoC, поэтому фикстура регистрирует его в тестовом скоупе
+class SleepCommandTest: public ::testing::Test {
+protected:
+    std::shared_ptr<Scope>      _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> IoCValue {
+        return std::shared_ptr<ICommand>(std::make_shared<IoCRegisterCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<Factory>()));
+    });
+    IoC                         _ioc{_root_scope};
+    std::shared_ptr<SleepState> _state = std::make_shared<SleepState>();
+
+    void SetUp() override {
+        _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "SleepState", [this](IoC&, const Arg&) {
+            return _state;
+        })->Execute();
+    }
+};
+
+// SleepCommand спит до сохраненной границы и сохраняет конец следующей секунды
+TEST_F(SleepCommandTest, SleepsUntilSavedBoundary)
+{
+    auto start = SleepState::Clock::now();
+    _state->_next_second = start + 300ms;
+    SleepCommand command(_ioc);
+
+    command.Execute();
+
+    EXPECT_GE(SleepState::Clock::now() - start, 300ms);
+    EXPECT_GT(_state->_next_second, start + 300ms);
+    EXPECT_TRUE(_state->_next_second == std::chrono::floor<std::chrono::seconds>(_state->_next_second));
+}
+
+// граница уже прошла: сна нет, сохраняется конец текущей секунды
+TEST_F(SleepCommandTest, NoSleepWhenBoundaryAlreadyPassed)
+{
+    auto start = SleepState::Clock::now();
+    _state->_next_second = start - 5s;
+    SleepCommand command(_ioc);
+
+    command.Execute();
+
+    EXPECT_LT(SleepState::Clock::now() - start, 100ms);
+    EXPECT_GT(_state->_next_second, start);
+    EXPECT_LE(_state->_next_second, start + 2s);
+    EXPECT_TRUE(_state->_next_second == std::chrono::floor<std::chrono::seconds>(_state->_next_second));
+}

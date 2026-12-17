@@ -5,6 +5,7 @@
 #include <queue>
 #include <mutex>
 #include <condition_variable>
+#include <thread>
 #include <functional>
 #include <string>
 #include <iostream>
@@ -242,8 +243,40 @@ public:
     }
 };
 
+// состояние сна игры: граница, до которой надо спать
+// при создании это конец текущей секунды, поэтому первый вызов спит до нее
+class SleepState {
+public:
+    using Clock = std::chrono::system_clock;
+
+    Clock::time_point _next_second;
+
+    SleepState(): _next_second(std::chrono::floor<std::chrono::seconds>(Clock::now()) + std::chrono::seconds(1)) {}
+};
+
+// команда "спать до конца секунды": состояние берется из IoC в потоке игры.
+// если сохраненная граница еще не наступила, спит до нее, затем сохраняет конец текущей секунды.
+// если граница уже прошла, сна нет, только сохранение
+class SleepCommand: public ICommand {
+    IoC& _ioc;
+public:
+    SleepCommand(IoC& ioc): _ioc(ioc) {}
+
+    void Execute() override {
+        auto state = _ioc.resolve<std::shared_ptr<SleepState>>("SleepState");
+        auto now = SleepState::Clock::now();
+        if (now < state->_next_second) {
+            std::this_thread::sleep_until(state->_next_second);
+            now = SleepState::Clock::now();
+        }
+        state->_next_second = std::chrono::floor<std::chrono::seconds>(now) + std::chrono::seconds(1);
+    }
+    ~SleepCommand() override = default;
+};
+
 // команда создания игры: очередь игры сохраняется в стор по id,
-// в ней первой стоит создание скоупа потока, затем поток запускается через главную очередь
+// в ней первыми стоят создание скоупа потока и регистрация SleepState, затем сон по кругу через RequeueCommand,
+// затем поток запускается через главную очередь
 class CreateGameCommand: public ICommand {
     IoC&                                _ioc;
     std::shared_ptr<Scope>              _global;
@@ -257,6 +290,10 @@ public:
         auto queue = _ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("Store.ThreadSafeQueue.Create", "GameQueue" + _id);
         auto handler = _ioc.resolve<std::shared_ptr<CommandHandler>>("CommandHandler", queue);
         queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("IoCNewThreadScopeCommand"));
+        // SleepState регистрируется в скоупе потока игры, поэтому у каждой игры свой state
+        queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("SleepStateRegister"));
+        std::shared_ptr<ICommand> sleep_command = _ioc.resolve<std::unique_ptr<ICommand>>("SleepCommand");
+        queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("RequeueCommand", "GameQueue" + _id, sleep_command));
         // auto scope_command =  _ioc.resolve<std::unique_ptr<ICommand>>("IoCNewThreadScopeCommand")
         // _ioc.resolve<std::shared_ptr<ICommand>>("ThreadSafeQueue.Push", game_queue, scope_command)->Execute();
 
