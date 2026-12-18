@@ -1,6 +1,7 @@
 #include <iostream>
 #include <memory>
-#include <chrono>
+#include <csignal>
+#include <pthread.h>
 
 #include "ioc.hpp"
 #include "thread.hpp"
@@ -9,11 +10,10 @@
 #include "message.hpp"
 #include "move.hpp"
 #include "has_velocity.hpp"
+#include "requeue.hpp"
 #include "spaceship.hpp"
 #include "generated.hpp"
 #include "register.hpp"
-
-using namespace std::chrono_literals;
 
 void RegisterFactories(std::shared_ptr<IoC>& ioc)
 {
@@ -50,7 +50,8 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
 
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CommandHandler", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("CommandHandler expects (std::shared_ptr<ThreadSafeQueue>>)");}
-        std::shared_ptr<ThreadSafeQueue> queue = arg[0].Get<std::shared_ptr<ThreadSafeQueue>>();
+        // std::shared_ptr<ThreadSafeQueue> queue = arg[0].Get<std::shared_ptr<ThreadSafeQueue>>();
+        auto queue = arg[0].Get<std::shared_ptr<ThreadSafeQueue>>();
         // auto queue = ioc.resolve<std::shared_ptr<ThreadSafeQueue>>("ThreadSafeQueue");
         return std::make_shared<CommandHandler>(queue);
     })->Execute();
@@ -159,6 +160,11 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         return std::unique_ptr<ICommand>(std::make_unique<StartMoveCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::string>(), arg[2].Get<Vector>()));
     })->Execute();
 
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "RequeueCommand", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 2) {throw std::invalid_argument("RequeueCommand expects (std::string queue_name, std::shared_ptr<ICommand> command)");}
+        return std::unique_ptr<ICommand>(std::make_unique<RequeueCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::shared_ptr<ICommand>>()));
+    })->Execute();
+
     std::shared_ptr<int> next_ship_id = std::make_shared<int>(0);
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextShipId", [next_ship_id](IoC&, const Arg& arg) {
         if (arg.size() != 0) {throw std::invalid_argument("NextShipId expects ()");}
@@ -170,10 +176,31 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         std::shared_ptr<Scope> global = ioc._scope;
         return std::unique_ptr<ICommand>(std::make_unique<IoCNewThreadScopeCommand>(ioc, global));
     })->Execute();
+
+    // фабрика команды регистрации SleepState: каждая игра выполняет ее в своем потоке и получает свой state
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SleepStateRegister", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 0) {throw std::invalid_argument("SleepStateRegister expects ()");}
+        std::shared_ptr<SleepState> state = std::make_shared<SleepState>();
+        return std::unique_ptr<ICommand>(std::make_unique<IoCRegisterCommand>(ioc, "SleepState", [state](IoC&, const Arg&) {
+            return state;
+        }));
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SleepCommand", [](IoC& ioc, const Arg& arg) {
+        if (arg.size() != 0) {throw std::invalid_argument("SleepCommand expects ()");}
+        return std::unique_ptr<ICommand>(std::make_unique<SleepCommand>(ioc));
+    })->Execute();
 }
 
 int main(int argc, char** argv)
 {
+    // сигналы блокируются до создания потоков: они наследуют маску, и сигнал достается только через sigwait
+    sigset_t stop_signals;
+    sigemptyset(&stop_signals);
+    sigaddset(&stop_signals, SIGINT);
+    sigaddset(&stop_signals, SIGTERM);
+    pthread_sigmask(SIG_BLOCK, &stop_signals, nullptr);
+
     std::shared_ptr<IoC> ioc;
 
     RegisterFactories(ioc);
@@ -190,6 +217,9 @@ int main(int argc, char** argv)
     auto request_handler = ioc->resolve<std::shared_ptr<RequestHandler>>("RequestHandler", request_queue, request_source);
     main_queue->Push(ioc->resolve<std::unique_ptr<ICommand>>("ThreadCommand.RequestHandler", request_handler));
 
-    std::this_thread::sleep_for(30s);
+    // потоки отсоединены, поэтому main ждет сигнала остановки (Ctrl+C или docker stop)
+    int signal = 0;
+    sigwait(&stop_signals, &signal);
+    Log() << "SERVER stopped by signal " << signal << std::endl;
     return 0;
 }

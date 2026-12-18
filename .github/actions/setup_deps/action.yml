@@ -1,0 +1,36 @@
+name: Setup dependencies
+description: Install system packages and build cppkafka
+
+runs:
+  using: composite
+  steps:
+    - name: Install dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          cmake \
+          ninja-build \
+          g++ \
+          llvm-22-dev \
+          clang-22 \
+          libclang-22-dev \
+          libclang-cpp22-dev \
+          libgtest-dev \
+          libgmock-dev \
+          librdkafka-dev \
+          libboost-dev \
+          libprotobuf-dev \
+          protobuf-compiler
+
+    - name: Build cppkafka
+      shell: bash
+      run: |
+        git clone --depth 1 --branch v0.4.1 https://github.com/mfontanini/cppkafka.git /tmp/cppkafka
+        cmake -S /tmp/cppkafka -B /tmp/cppkafka/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCPPKAFKA_DISABLE_TESTS=ON \
+            -DCPPKAFKA_DISABLE_EXAMPLES=ON
+        cmake --build /tmp/cppkafka/build --parallel
+        sudo cmake --install /tmp/cppkafka/build
+        sudo ldconfig

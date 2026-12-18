@@ -2,8 +2,12 @@
 
 #include <cppkafka/cppkafka.h>
 
+#include <message.hpp>
+
 #include <chrono>
+#include <cstdlib>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -146,5 +150,68 @@ TEST_F(BrokerTest, CommittedOffset)
     {
         SCOPED_TRACE("Чтение другой группы, 4 сообщения");
         EXPECT_EQ(ConsumeMessages(other_group, 4, 15s).size(), 4);
+    }
+}
+
+// KafkaMessageSource читает сообщения из топика spaceship_in (группа spaceship) и коммитит их
+class KafkaSourceTest: public BrokerTest
+{
+protected:
+    // читает сообщения, пока не придет ожидаемое или не выйдет таймаут; каждое полученное сообщение коммитится
+    bool PollUntil(KafkaMessageSource& source, const std::string& expected, std::chrono::seconds timeout)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        while (std::chrono::steady_clock::now() < deadline) {
+            auto payload = source.Poll(200ms);
+            if (!payload) {
+                continue;
+            }
+            source.Commit();
+            if (*payload == expected) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+TEST_F(KafkaSourceTest, PollReturnsProducedMessage)
+{
+    const std::string text = "source message " + _suffix;
+    cppkafka::Producer producer(ProducerConfig());
+    producer.produce(cppkafka::MessageBuilder("spaceship_in").key("Commands").payload(text));
+    producer.flush(10s);
+
+    KafkaMessageSource source;
+    EXPECT_TRUE(PollUntil(source, text, 15s));
+}
+
+TEST_F(KafkaSourceTest, CommitWithoutMessageDoesNothing)
+{
+    KafkaMessageSource source;
+    EXPECT_NO_THROW(source.Commit());
+}
+
+// брокер недоступен: Poll() не падает и возвращает nullopt
+TEST_F(KafkaSourceTest, UnreachableBrokerPollsNothing)
+{
+    const char* env = std::getenv("KAFKA_BROKERS");
+    std::optional<std::string> previous;
+    if (env) {
+        previous = env;
+    }
+
+    setenv("KAFKA_BROKERS", "localhost:1", 1);
+    {
+        KafkaMessageSource source;
+        for (int i = 0; i < 5; ++i) {
+            EXPECT_FALSE(source.Poll(100ms));
+        }
+    }
+
+    if (previous) {
+        setenv("KAFKA_BROKERS", previous->c_str(), 1);
+    } else {
+        unsetenv("KAFKA_BROKERS");
     }
 }

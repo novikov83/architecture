@@ -13,6 +13,7 @@ add_library(spaceship SHARED
     handler.hpp
     fuel.hpp
     macro.hpp
+    requeue.hpp
     velocity.cpp velocity.hpp
     ioc.hpp
     log_time.hpp

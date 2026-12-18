@@ -67,6 +67,40 @@ protected:
         Vector getVelocity() const override { return {}; }
     };
 
+    // команда бросает исключение только при первом выполнении и пишет события в общий журнал
+    class ThrowOnceCommand: public ICommand {
+        std::vector<std::string>&   _events;
+        bool                        _thrown = false;
+    public:
+        ThrowOnceCommand(std::vector<std::string>& events): _events(events) {}
+        void Execute() override {
+            if (!_thrown) {
+                _thrown = true;
+                _events.push_back("fail");
+                throw SendException("first run failed");
+            }
+            _events.push_back("retry");
+        }
+    };
+
+    // источник, который в Poll() вызывает хук, затем отдает сообщение
+    class HookPollSource: public IMessageSource {
+        std::vector<std::string>&   _events;
+    public:
+        std::function<void()>       OnPoll;
+
+        HookPollSource(std::vector<std::string>& events): _events(events) {}
+
+        std::optional<std::string> Poll(std::chrono::milliseconds) override {
+            if (OnPoll) {OnPoll();}
+            return ValidPayload("ship-1");
+        }
+
+        void Commit() override {
+            _events.push_back("commit");
+        }
+    };
+
     static std::string ValidPayload(const std::string& item_id, const std::string& operation_id = "move") {
         spaceship::proto::RequestMessage message;
         message.set_game_id("game-1");
@@ -411,4 +445,67 @@ TEST_F(RequestHandlerTest, CreateShipWithoutCoordinatesIsSkipped)
     ASSERT_EQ(_main_queue->Size(), 1u);
     EXPECT_THROW(_main_queue->TryPop(0ms)->Execute(), CommandException);
     EXPECT_EQ(_main_queue->Size(), 0u);
+}
+
+// hard stop пришел во время Poll(): полученное сообщение не коммитится и не обрабатывается
+TEST_F(RequestHandlerTest, HardStopDuringPollSkipsMessage)
+{
+    auto source = std::make_shared<HookPollSource>(_events);
+    RequestHandler handler(*_ioc, _queue, source);
+    source->OnPoll = [&handler] { handler.HardStop(); };
+
+    handler.Worker();
+
+    EXPECT_TRUE(_events.empty());
+    EXPECT_EQ(_main_queue->Size(), 0u);
+}
+
+// исключение в команде из внутренней очереди: обработчик ставит в очередь повторитель, и команда выполняется повторно
+TEST_F(RequestHandlerTest, ExceptionRunsRepeatCommand)
+{
+    _handler->AddException<ThrowOnceCommand, SendException, FirstRepeatCommand>();
+    _queue->Push(std::make_unique<ThrowOnceCommand>(_events));
+    _handler->SoftStop();
+
+    StartWorker();
+
+    EXPECT_TRUE(WaitFinished(1s));
+    EXPECT_EQ(_events, (std::vector<std::string>{"fail", "retry"}));
+}
+
+// CreateGameCommand создает очередь игры в сторе, ставит в нее создание скоупа потока,
+// регистрацию SleepState и сон по кругу, и кладет в главную очередь команду запуска обработчика игры
+TEST_F(RequestHandlerTest, CreateGameCommandRegistersGameQueue)
+{
+    _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadSafeQueue", [](IoC&, const Arg&) {
+        return std::make_shared<ThreadSafeQueue>();
+    })->Execute();
+    _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CommandHandler", [](IoC&, const Arg& arg) {
+        return std::make_shared<CommandHandler>(arg[0].Get<std::shared_ptr<ThreadSafeQueue>>());
+    })->Execute();
+    _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadCommand.CommandHandler", [](IoC&, const Arg& arg) {
+        auto handler = arg[0].Get<std::shared_ptr<CommandHandler>>();
+        return std::unique_ptr<ICommand>(std::make_unique<ThreadCommand>([handler]() {
+            handler->Worker();
+        }));
+    })->Execute();
+    _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoCNewThreadScopeCommand", [this](IoC& ioc, const Arg&) {
+        return std::unique_ptr<ICommand>(std::make_unique<IoCNewThreadScopeCommand>(ioc, _root_scope));
+    })->Execute();
+
+    _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SleepStateRegister", [](IoC&, const Arg&) {
+        return std::unique_ptr<ICommand>(std::make_unique<EmptyCommand>());
+    })->Execute();
+    _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SleepCommand", [](IoC&, const Arg&) {
+        return std::unique_ptr<ICommand>(std::make_unique<EmptyCommand>());
+    })->Execute();
+    _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "RequeueCommand", [](IoC&, const Arg&) {
+        return std::unique_ptr<ICommand>(std::make_unique<EmptyCommand>());
+    })->Execute();
+
+    CreateGameCommand(*_ioc, _root_scope, "1").Execute();
+
+    auto game_queue = _queue_store->Get("GameQueue1");
+    EXPECT_EQ(game_queue->Size(), 3u);
+    EXPECT_EQ(_main_queue->Size(), 1u);
 }

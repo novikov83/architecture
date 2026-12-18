@@ -1,9 +1,16 @@
 #include "message.hpp"
 
+#include <cstdlib>
 #include <iostream>
 
 #include <cppkafka/cppkafka.h>
 
+// адрес брокера из переменной окружения KAFKA_BROKERS, по умолчанию локальный брокер
+static std::string KafkaBrokers()
+{
+    const char* brokers = std::getenv("KAFKA_BROKERS");
+    return brokers ? brokers : "localhost:9092";
+}
 class KafkaMessageSource::Impl
 {
     cppkafka::Consumer                  _consumer;
@@ -12,7 +19,7 @@ class KafkaMessageSource::Impl
 public:
     Impl():
         _consumer(cppkafka::Configuration{
-            { "metadata.broker.list", "localhost:9092" },
+            { "metadata.broker.list", KafkaBrokers() },
             { "group.id", "spaceship" },
             { "enable.auto.commit", "false" },
             { "auto.offset.reset", "earliest" },
