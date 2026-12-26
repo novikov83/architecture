@@ -12,6 +12,7 @@ void CreateShipCommand::Execute()
 {
     int id = _ioc.resolve<int>("NextShipId");
     auto obj = _ioc.resolve<std::shared_ptr<UniversalItem>>("Store.UniversalItem.Create", "Ship" + std::to_string(id));
+    _ioc.resolve<std::shared_ptr<std::atomic_int>>("Store.MoveToken.Create", "Ship" + std::to_string(id));
     auto adapter = _ioc.resolve<std::shared_ptr<IHasLocation>>(AdapterKey<IHasLocation>(), obj);
     auto command = _ioc.resolve<std::unique_ptr<ICommand>>("SetLocationCommand", adapter, _location);
     command->Execute();
@@ -27,9 +28,14 @@ void StartMoveCommand::Execute()
     auto velocity_command = _ioc.resolve<std::unique_ptr<ICommand>>("SetVelocityCommand", velocity_adapter, _velocity);
     queue->Push(std::move(velocity_command));
 
+    // каждое новое движение увеличивает номер корабля: циклы со старым номером перестают выполняться
+    auto token = _ioc.resolve<std::shared_ptr<std::atomic_int>>("Store.MoveToken.Get", "Ship" + _item_id);
+    int generation = token->fetch_add(1) + 1;
+
     auto move_adapter = _ioc.resolve<std::shared_ptr<IMoving>>(AdapterKey<IMoving>(), item);
-    auto move_command = _ioc.resolve<std::unique_ptr<ICommand>>("MoveCommand", move_adapter);
-    queue->Push(std::move(move_command));
+    std::shared_ptr<ICommand> move_command = _ioc.resolve<std::unique_ptr<ICommand>>("MoveCommand", move_adapter);
+    auto condition = _ioc.resolve<std::function<bool()>>("MoveCondition", token, generation);
+    queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("RequeueCommand", "GameQueue" + _game_id, move_command, condition));
 
     Log() << "SHIP with '" << _item_id << "' start moving with velocity (" << _velocity.getDx() << ", " << _velocity.getDy() << ")" << std::endl;
 }

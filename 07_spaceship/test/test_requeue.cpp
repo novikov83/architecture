@@ -45,13 +45,14 @@ protected:
         _queue_store->Add("GameQueue1", _queue);
 
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "RequeueCommand", [](IoC& ioc, const Arg& arg) {
-            if (arg.size() != 2) {throw std::invalid_argument("RequeueCommand expects (std::string queue_name, std::shared_ptr<ICommand> command)");}
-            return std::unique_ptr<ICommand>(std::make_unique<RequeueCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::shared_ptr<ICommand>>()));
+            if (arg.size() != 2 && arg.size() != 3) {throw std::invalid_argument("RequeueCommand expects (std::string queue_name, std::shared_ptr<ICommand> command, std::function<bool()> condition = {})");}
+            std::function<bool()> condition = arg.size() == 3 ? arg[2].Get<std::function<bool()>>() : std::function<bool()>{};
+            return std::unique_ptr<ICommand>(std::make_unique<RequeueCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::shared_ptr<ICommand>>(), condition));
         })->Execute();
     }
 
-    std::unique_ptr<ICommand> MakeRequeue(std::shared_ptr<ICommand> command) {
-        return _ioc->resolve<std::unique_ptr<ICommand>>("RequeueCommand", std::string("GameQueue1"), std::move(command));
+    std::unique_ptr<ICommand> MakeRequeue(std::shared_ptr<ICommand> command, std::function<bool()> condition = {}) {
+        return _ioc->resolve<std::unique_ptr<ICommand>>("RequeueCommand", std::string("GameQueue1"), std::move(command), std::move(condition));
     }
 };
 
@@ -91,6 +92,33 @@ TEST_F(RequeueTest, ExceptionStopsRequeue)
 
     auto next = _queue->Pop();
     EXPECT_THROW(next->Execute(), SendException);
+    EXPECT_TRUE(_queue->Empty());
+}
+
+// условие false: внутренняя команда не выполняется и повторной постановки нет
+TEST_F(RequeueTest, FalseConditionSkipsCommandAndRequeue)
+{
+    std::atomic_int executed{0};
+    auto command = MakeRequeue(std::make_shared<CountCommand>(executed), [] { return false; });
+
+    command->Execute();
+
+    EXPECT_EQ(executed, 0);
+    EXPECT_TRUE(_queue->Empty());
+}
+
+// условие меняется между повторами: цикл останавливается на следующей выполняемой очереди команде
+TEST_F(RequeueTest, ConditionTurnedFalseStopsRepeating)
+{
+    std::atomic_int executed{0};
+    std::atomic_bool active{true};
+    auto command = MakeRequeue(std::make_shared<CountCommand>(executed), [&active] { return active.load(); });
+    command->Execute();
+
+    active = false;
+    _queue->Pop()->Execute();
+
+    EXPECT_EQ(executed, 1);
     EXPECT_TRUE(_queue->Empty());
 }
 
