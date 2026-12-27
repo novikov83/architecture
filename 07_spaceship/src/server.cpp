@@ -59,6 +59,28 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         return std::make_shared<ThreadSafeQueue>();
     })->Execute();
 
+    // состояние обработчика команд, ключ "State.Normal"
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "State.Normal", [](IoC&, const Arg& arg){
+        if (arg.size() != 0) {throw std::invalid_argument("State.Normal expects ()");}
+        return std::shared_ptr<IState>(std::make_shared<NormalState>());
+    })->Execute();
+
+    // состояние MoveTo с очередью назначения, ключ "State.MoveTo"
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "State.MoveTo", [](IoC&, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("State.MoveTo expects (std::shared_ptr<ThreadSafeQueue>)");}
+        return std::shared_ptr<IState>(std::make_shared<MoveToState>(arg[0].Get<std::shared_ptr<ThreadSafeQueue>>()));
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveToCommand", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 1) {throw std::invalid_argument("MoveToCommand expects (std::shared_ptr<ThreadSafeQueue>)");}
+        return std::unique_ptr<ICommand>(std::make_unique<MoveToCommand>(ioc, arg[0].Get<std::shared_ptr<ThreadSafeQueue>>()));
+    })->Execute();
+
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "RunCommand", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 0) {throw std::invalid_argument("RunCommand expects ()");}
+        return std::unique_ptr<ICommand>(std::make_unique<RunCommand>(ioc));
+    })->Execute();
+
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "CommandHandler", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 1) {throw std::invalid_argument("CommandHandler expects (std::shared_ptr<ThreadSafeQueue>>)");}
         // std::shared_ptr<ThreadSafeQueue> queue = arg[0].Get<std::shared_ptr<ThreadSafeQueue>>();

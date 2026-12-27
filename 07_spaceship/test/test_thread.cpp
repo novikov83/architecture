@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 class ThreadSafeQueueTest: public ::testing::Test {
 protected:
@@ -125,6 +126,16 @@ protected:
             _gate.Wait();
         }
     };
+    // записывает свой id в журнал: по журналу видно порядок выполнения
+    class RecordCommand: public ICommand {
+        int                 _id;
+        std::vector<int>&   _log;
+    public:
+        RecordCommand(int id, std::vector<int>& log): _id(id), _log(log) {}
+        void Execute() override {
+            _log.push_back(_id);
+        }
+    };
     // бросает исключение только при первом выполнении
     class ThrowOnceCommand: public ICommand {
         std::atomic_int& _counter;
@@ -214,6 +225,21 @@ TEST_F(StopTest, SoftStopRunsAllQueuedCommands)
     EXPECT_EQ(executed, 3);
 }
 
+// обычное состояние: команды выполняются в порядке очереди
+TEST_F(StopTest, NormalRunsCommandsInQueueOrder)
+{
+    std::vector<int> log;
+    _queue->Push(std::make_unique<RecordCommand>(1, log));
+    _queue->Push(std::make_unique<RecordCommand>(2, log));
+    _queue->Push(std::make_unique<RecordCommand>(3, log));
+    _queue->Push(std::make_unique<SoftStopCommand>(_handler));
+
+    StartWorker();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(log, (std::vector<int>{1, 2, 3}));
+}
+
 // soft stop не прерывает выполняющуюся команду и не завершает поток, пока она не закончилась
 TEST_F(StopTest, SoftStopWaitsForRunningCommand)
 {
@@ -240,6 +266,190 @@ TEST_F(StopTest, SoftStopWakesIdleWorker)
     _handler.SoftStop();
 
     EXPECT_TRUE(_finished.WaitFor(1s));
+}
+
+// hard stop в Обычном состоянии: команды до него выполняются, после него поток завершается без выполнения
+TEST_F(StopTest, HardStopInNormalAfterCommands)
+{
+    std::atomic_int executed{0};
+    _queue->Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<HardStopCommand>(_handler));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+
+    StartWorker();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(executed, 1);
+}
+
+// состояние MoveTo создается через IoC с очередью назначения, поэтому фикстура регистрирует его в тестовом скоупе
+// обработчик получает скоуп потока первой командой, как игровые потоки
+class MoveToTest: public StopTest {
+protected:
+    // команда переключения, которая всегда бросает исключение и считает свои запуски
+    class ThrowingMoveToCommand: public MoveToCommand {
+        std::atomic_int& _attempts;
+    public:
+        ThrowingMoveToCommand(IoC& ioc, std::shared_ptr<ThreadSafeQueue> destination, std::atomic_int& attempts):
+            MoveToCommand(ioc, std::move(destination)), _attempts(attempts) {}
+        void Execute() override {
+            ++_attempts;
+            throw SendException("move failed");
+        }
+    };
+    // команда возврата в Обычное состояние, которая всегда бросает исключение и считает свои запуски
+    class ThrowingRunCommand: public RunCommand {
+        std::atomic_int& _attempts;
+    public:
+        ThrowingRunCommand(IoC& ioc, std::atomic_int& attempts):
+            RunCommand(ioc), _attempts(attempts) {}
+        void Execute() override {
+            ++_attempts;
+            throw SendException("run failed");
+        }
+    };
+
+    std::shared_ptr<Scope>              _root_scope = std::make_shared<Scope>("IoC.Register", [](IoC& ioc, const Arg& arg) -> IoCValue {
+        return std::shared_ptr<ICommand>(std::make_shared<IoCRegisterCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<Factory>()));
+    });
+    IoC                                 _ioc{_root_scope};
+    std::shared_ptr<ThreadSafeQueue>    _destination = std::make_shared<ThreadSafeQueue>();
+    std::shared_ptr<ThreadSafeQueue>    _other = std::make_shared<ThreadSafeQueue>();
+
+    void SetUp() override {
+        _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "State.MoveTo", [](IoC&, const Arg& arg) {
+            return std::shared_ptr<IState>(std::make_shared<MoveToState>(arg[0].Get<std::shared_ptr<ThreadSafeQueue>>()));
+        })->Execute();
+        _ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "State.Normal", [](IoC&, const Arg&) {
+            return std::shared_ptr<IState>(std::make_shared<NormalState>());
+        })->Execute();
+        _queue->Push(std::make_unique<IoCNewThreadScopeCommand>(_ioc, _root_scope));
+    }
+};
+
+// после MoveToCommand команды уходят в очередь назначения и не выполняются на этом обработчике
+TEST_F(MoveToTest, CommandsGoToDestinationQueueAfterMoveTo)
+{
+    std::atomic_int executed{0};
+    _queue->Push(std::make_unique<MoveToCommand>(_ioc, _destination));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+
+    StartWorker();
+
+    EXPECT_NE(_destination->TryPop(1s), nullptr);
+    EXPECT_NE(_destination->TryPop(1s), nullptr);
+    EXPECT_EQ(executed, 0);
+}
+
+// MoveToCommand в состоянии MoveTo тоже уходит в очередь назначения и не меняет ее
+TEST_F(MoveToTest, MoveToCommandInMoveToIsRedirected)
+{
+    _queue->Push(std::make_unique<MoveToCommand>(_ioc, _destination));
+    _queue->Push(std::make_unique<MoveToCommand>(_ioc, _other));
+
+    StartWorker();
+
+    auto redirected = _destination->TryPop(1s);
+    ASSERT_NE(redirected, nullptr);
+    EXPECT_NE(dynamic_cast<MoveToCommand*>(redirected.get()), nullptr);
+    EXPECT_TRUE(_other->Empty());
+}
+
+// SoftStopCommand в состоянии MoveTo уходит в очередь назначения и не завершает поток
+TEST_F(MoveToTest, SoftStopInMoveToDoesNotFinishWorker)
+{
+    _queue->Push(std::make_unique<MoveToCommand>(_ioc, _destination));
+    _queue->Push(std::make_unique<SoftStopCommand>(_handler));
+
+    StartWorker();
+
+    ASSERT_NE(_destination->TryPop(1s), nullptr);
+    EXPECT_FALSE(_finished.WaitFor(10ms));
+}
+
+// исключение в MoveToCommand: переход не происходит, команда снова ставится через обработчик исключений
+TEST_F(MoveToTest, ExceptionInMoveToCommandKeepsState)
+{
+    std::atomic_int attempts{0};
+    std::atomic_int executed{0};
+    _handler.AddException<ThrowingMoveToCommand, SendException, FirstRepeatCommand>();
+    _queue->Push(std::make_unique<ThrowingMoveToCommand>(_ioc, _destination, attempts));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<SoftStopCommand>(_handler));
+
+    StartWorker();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(attempts, 2);
+    EXPECT_EQ(executed, 1);
+    EXPECT_TRUE(_destination->Empty());
+}
+
+// HardStop в состоянии MoveTo выполняется и завершает поток, оставшиеся команды не выполняются
+TEST_F(MoveToTest, HardStopInMoveToFinishesWorker)
+{
+    std::atomic_int executed{0};
+    _queue->Push(std::make_unique<MoveToCommand>(_ioc, _destination));
+    _queue->Push(std::make_unique<HardStopCommand>(_handler));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+
+    StartWorker();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(executed, 0);
+}
+
+// RunCommand возвращает Обычное состояние: следующие команды снова выполняются на этом обработчике
+TEST_F(MoveToTest, RunCommandReturnsToNormal)
+{
+    std::atomic_int executed{0};
+    _queue->Push(std::make_unique<MoveToCommand>(_ioc, _destination));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<RunCommand>(_ioc));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<SoftStopCommand>(_handler));
+
+    StartWorker();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(executed, 1);
+    EXPECT_NE(_destination->TryPop(1s), nullptr);
+    EXPECT_TRUE(_destination->Empty());
+}
+
+// RunCommand в Обычном состоянии не меняет его: команды до и после нее выполняются на этом обработчике
+TEST_F(MoveToTest, RunCommandInNormalKeepsNormal)
+{
+    std::atomic_int executed{0};
+    _queue->Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<RunCommand>(_ioc));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<SoftStopCommand>(_handler));
+
+    StartWorker();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(executed, 2);
+}
+
+// исключение в RunCommand: переход не происходит, команды после нее продолжают уходить в очередь назначения
+TEST_F(MoveToTest, ExceptionInRunCommandKeepsMoveTo)
+{
+    std::atomic_int attempts{0};
+    std::atomic_int executed{0};
+    _queue->Push(std::make_unique<MoveToCommand>(_ioc, _destination));
+    _queue->Push(std::make_unique<ThrowingRunCommand>(_ioc, attempts));
+    _queue->Push(std::make_unique<CountCommand>(executed));
+    _queue->Push(std::make_unique<HardStopCommand>(_handler));
+
+    StartWorker();
+
+    EXPECT_TRUE(_finished.WaitFor(1s));
+    EXPECT_EQ(attempts, 1);
+    EXPECT_EQ(executed, 0);
+    EXPECT_NE(_destination->TryPop(1s), nullptr);
+    EXPECT_TRUE(_destination->Empty());
 }
 
 // SleepCommand берет SleepState из IoC, поэтому фикстура регистрирует его в тестовом скоупе
