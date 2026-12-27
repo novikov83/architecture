@@ -42,6 +42,7 @@ message RequestMessage {
   string operation_id = 3; // тип операции
   string queue_id = 4; // очередь для ответа
   map<string, ArgumentValue> arguments = 5;
+  optional string user_id = 6; // id игрока
 }
 
 // Тестовые: для изучения protobuf

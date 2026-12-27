@@ -21,6 +21,7 @@ set(TESTS
     test_request_handler
     test_requeue
     test_protobuf
+    test_player
 )
 
 include(CTest)

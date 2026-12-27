@@ -38,13 +38,22 @@ public:
     ~CreateGameOperation() override = default;
 };
 
-// create_ship: координаты из аргументов x, y; команда создания кладется в очередь игры
+// create_ship: координаты из аргументов x, y; команда создания кладется в очередь игры от имени игрока
 class CreateShipOperation: public OperationCommand {
 public:
     using OperationCommand::OperationCommand;
 
     void Execute() override;
     ~CreateShipOperation() override = default;
+};
+
+// join_game: в очередь игры кладется JoinGameCommand, который создает игрока и его скоуп
+class JoinGameOperation: public OperationCommand {
+public:
+    using OperationCommand::OperationCommand;
+
+    void Execute() override;
+    ~JoinGameOperation() override = default;
 };
 
 // регистрирует в IoC операции под ключами "Operation.<operation_id>", например "Operation.move"

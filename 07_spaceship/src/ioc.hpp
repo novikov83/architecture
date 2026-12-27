@@ -277,3 +277,14 @@ public:
     ~IoCNewThreadScopeCommand() override = default;
 };
 
+// Временно переключает скоуп текущего потока; в деструкторе возвращает прежний
+class ScopeGuard {
+    std::shared_ptr<Scope>  _previous;
+public:
+    explicit ScopeGuard(std::shared_ptr<Scope> scope): _previous(std::exchange(IoC::_scope, std::move(scope))) {}
+    ~ScopeGuard() { IoC::_scope = std::move(_previous); }
+
+    ScopeGuard(const ScopeGuard&) = delete;
+    ScopeGuard& operator=(const ScopeGuard&) = delete;
+};
+

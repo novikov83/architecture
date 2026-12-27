@@ -85,7 +85,7 @@ TEST_F(ServerTest, CreateGame)
     Send(request_message);
 }
 
-// создание игры и корабля с координатами (12, 5)
+// создание игры, вход игрока user-1 и корабля с координатами (12, 5)
 TEST_F(ServerTest, CreateShip)
 {
     spaceship::proto::RequestMessage create_game;
@@ -93,16 +93,24 @@ TEST_F(ServerTest, CreateShip)
     create_game.set_queue_id(_topic_out);
     Send(create_game);
 
+    spaceship::proto::RequestMessage join_game;
+    join_game.set_operation_id("join_game");
+    join_game.set_game_id("1");
+    join_game.set_user_id("user-1");
+    join_game.set_queue_id(_topic_out);
+    Send(join_game);
+
     spaceship::proto::RequestMessage create_ship;
     create_ship.set_operation_id("create_ship");
     create_ship.set_game_id("1");
+    create_ship.set_user_id("user-1");
     create_ship.set_queue_id(_topic_out);
     (*create_ship.mutable_arguments())["x"].set_int32_value(12);
     (*create_ship.mutable_arguments())["y"].set_int32_value(5);
     Send(create_ship);
 }
 
-// создание игры и корабля, затем движение со скоростью (-7, 3)
+// создание игры, вход игрока user-1, корабля и движение со скоростью (-7, 3)
 TEST_F(ServerTest, MoveShip)
 {
     spaceship::proto::RequestMessage create_game;
@@ -110,9 +118,17 @@ TEST_F(ServerTest, MoveShip)
     create_game.set_queue_id(_topic_out);
     Send(create_game);
 
+    spaceship::proto::RequestMessage join_game;
+    join_game.set_operation_id("join_game");
+    join_game.set_game_id("1");
+    join_game.set_user_id("user-1");
+    join_game.set_queue_id(_topic_out);
+    Send(join_game);
+
     spaceship::proto::RequestMessage create_ship;
     create_ship.set_operation_id("create_ship");
     create_ship.set_game_id("1");
+    create_ship.set_user_id("user-1");
     create_ship.set_queue_id(_topic_out);
     (*create_ship.mutable_arguments())["x"].set_int32_value(12);
     (*create_ship.mutable_arguments())["y"].set_int32_value(5);
@@ -121,6 +137,7 @@ TEST_F(ServerTest, MoveShip)
     spaceship::proto::RequestMessage move;
     move.set_operation_id("move");
     move.set_game_id("1");
+    move.set_user_id("user-1");
     move.set_item_id("1");
     move.set_queue_id(_topic_out);
     (*move.mutable_arguments())["dx"].set_int32_value(-7);

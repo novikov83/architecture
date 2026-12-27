@@ -38,20 +38,25 @@ public:
 // в фабрику "<name>" одним значением Arg (набор аргументов), её нужно зарегистрировать
 // отдельно. Фабрика "<name>" достаёт аргументы через arg[0].Get<Arg>().
 template<typename T>
-void RegisterStore(std::shared_ptr<IoC> ioc, const std::string& name, std::shared_ptr<Store<T>> store) {
-    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store." + name + ".Add", [name, store](IoC&, const Arg& arg) {
+void RegisterStore(IoC& ioc, const std::string& name, std::shared_ptr<Store<T>> store) {
+    ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store." + name + ".Add", [name, store](IoC&, const Arg& arg) {
         if (arg.size() != 2) {throw std::invalid_argument("Store." + name + ".Add expects (std::string id, shared_ptr<T>)");}
         return store->Add(arg[0].Get<std::string>(), arg[1].Get<std::shared_ptr<T>>());
     })->Execute();
 
-    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store." + name + ".Get", [store](IoC&, const Arg& arg) {
+    ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store." + name + ".Get", [store](IoC&, const Arg& arg) {
         if (arg.size() != 1) {throw std::invalid_argument("Get expects (std::string id)");}
         return store->Get(arg[0].Get<std::string>());
     })->Execute();
 
-    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store." + name + ".Create", [name, store](IoC& container, const Arg& arg) {
+    ioc.resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store." + name + ".Create", [name, store](IoC& container, const Arg& arg) {
         if (arg.empty()) {throw std::invalid_argument("Store." + name + ".Create expects (std::string id, params...)");}
         auto item = container.resolve<std::shared_ptr<T>>(name, arg);
         return store->Add(arg[0].Get<std::string>(), item);
     })->Execute();
+}
+
+template<typename T>
+void RegisterStore(std::shared_ptr<IoC> ioc, const std::string& name, std::shared_ptr<Store<T>> store) {
+    RegisterStore<T>(*ioc, name, std::move(store));
 }
