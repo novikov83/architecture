@@ -17,6 +17,7 @@
 #include "ioc.hpp"
 #include "log_time.hpp"
 #include "message.hpp"
+#include "state.hpp"
 #include "universal.hpp"
 #include "has_location.hpp"
 #include "vector.hpp"
@@ -162,11 +163,34 @@ public:
     virtual void Worker() = 0;
 };
 
+// состояние MoveTo: команды не выполняются, а уходят в очередь назначения, состояние остается прежним
+class MoveToState: public IState, public std::enable_shared_from_this<MoveToState> {
+    std::shared_ptr<ThreadSafeQueue> _destination;
+public:
+    MoveToState(std::shared_ptr<ThreadSafeQueue> destination): _destination(std::move(destination)) {}
+
+    // HardStop и RunCommand выполняются и переключают состояние, 
+    // MoveToCommand и остальные уходят в очередь назначения
+    std::shared_ptr<IState> Handle(std::unique_ptr<ICommand>& command) override {
+        auto transition = dynamic_cast<StateCommand*>(command.get());
+        if (transition && !dynamic_cast<MoveToCommand*>(command.get())) {
+            command->Execute();
+            return transition->NextState();
+        }
+        _destination->Push(std::move(command));
+        return shared_from_this();
+    }
+};
+
 // обработчик команд из очереди
 class CommandHandler: public IHandler
 {
+    std::shared_ptr<IState> _state;
+
 public:
-    using IHandler::IHandler;
+    CommandHandler(std::shared_ptr<ThreadSafeQueue> queue):
+        IHandler(std::move(queue)),
+        _state(std::make_shared<NormalState>()) {}
 
     void Worker() override {
         while (!IsHardStopped()) {
@@ -184,7 +208,11 @@ public:
             }
 
             try {
-                command->Execute();
+                std::shared_ptr<IState> next = _state->Handle(command);
+                if (!next) {
+                    break;
+                }
+                _state = std::move(next);
             }
             catch (const std::exception& ex) {
                 Log() << "EXCEPTION: " << ex.what() << std::endl;
@@ -225,12 +253,15 @@ public:
     void Worker() override;
 };
 
-class HardStopCommand: public ICommand {
+class HardStopCommand: public StateCommand {
     IHandler& _handler;
 public:
     HardStopCommand(IHandler& handler): _handler(handler) {}
     void Execute() override {
         _handler.HardStop();
+    }
+    std::shared_ptr<IState> NextState() override {
+        return nullptr;
     }
 };
 
