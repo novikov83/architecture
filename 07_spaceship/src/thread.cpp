@@ -43,6 +43,7 @@ void StartMoveCommand::Execute()
 InterpreterCommand::InterpreterCommand(IoC& ioc, spaceship::proto::RequestMessage message):
 _ioc(ioc), _message(std::move(message)) {}
 
+// Интерпритатор уже реализован тут:
 void InterpreterCommand::Execute()
 {
     auto operation = _ioc.resolve<std::unique_ptr<ICommand>>("Operation." + _message.operation_id(), _message);

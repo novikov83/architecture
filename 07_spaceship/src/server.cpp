@@ -7,6 +7,7 @@
 #include "thread.hpp"
 #include "operation.hpp"
 #include "store.hpp"
+#include "player.hpp"
 #include "message.hpp"
 #include "move.hpp"
 #include "has_velocity.hpp"
@@ -24,6 +25,12 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     });
     ioc = std::make_shared<IoC>(scope);
 
+    // системная фабрика нового скоупа с родителем: скоуп игры и скоуп игрока создаются через нее
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "IoC.NewScope", [](IoC&, const Arg& arg) {
+        if (arg.size() != 1) {throw std::invalid_argument("IoC.NewScope expects (std::shared_ptr<Scope> parent)");}
+        return std::make_shared<Scope>(arg[0].Get<std::shared_ptr<Scope>>());
+    })->Execute();
+
     // регистрация фабрики для создания Store<ThreadSafeQueue>
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store.ThreadSafeQueue", [](IoC& ioc, const Arg& arg){
         if (arg.size() != 0) {throw std::invalid_argument("Store.ThreadSafeQueue expects ()");}
@@ -34,21 +41,8 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     // регистрация методов Create/Get/Add для Store<ThreadSafeQueue>
     RegisterStore<ThreadSafeQueue>(ioc, "ThreadSafeQueue", queue_store);
 
-    // регистрация фабрики для создания Store<UniversalItem> и хранилища объектов, с которыми работают операции из Kafka
-    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store.UniversalItem", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 0) {throw std::invalid_argument("Store.UniversalItem expects ()");}
-        return std::make_shared<Store<UniversalItem>>();
-    })->Execute();
-    std::shared_ptr<Store<UniversalItem>> item_store = ioc->resolve<std::shared_ptr<Store<UniversalItem>>>("Store.UniversalItem");
-    RegisterStore<UniversalItem>(ioc, "UniversalItem", item_store);
-
-    // регистрация фабрики для создания Store<std::atomic_int> с номером последнего движения каждого корабля
-    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store.MoveToken", [](IoC& ioc, const Arg& arg){
-        if (arg.size() != 0) {throw std::invalid_argument("Store.MoveToken expects ()");}
-        return std::make_shared<Store<std::atomic_int>>();
-    })->Execute();
-    std::shared_ptr<Store<std::atomic_int>> token_store = ioc->resolve<std::shared_ptr<Store<std::atomic_int>>>("Store.MoveToken");
-    RegisterStore<std::atomic_int>(ioc, "MoveToken", token_store);
+    // объекты игроков (корабли, номера движений) хранятся в сторах скоупа игрока, см. RegisterPlayerFactories
+    // фабрика номера последнего движения корабля, стор создается в скоупе игрока
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveToken", [](IoC&, const Arg&) {
         return std::make_shared<std::atomic_int>(0);
     })->Execute();
@@ -94,6 +88,8 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
 
     // операции из Kafka, ключ "Operation.<operation_id>", например "Operation.move"
     RegisterOperations(*ioc);
+    // игрок: фабрики Player, JoinGameCommand, PlayerCommand; стор игроков создается в скоупе каждой игры
+    RegisterPlayerFactories(*ioc);
 
     // генерированные адаптеры интерфейсов, например "Adapter.IMoving"
     RegisterAdapters(*ioc);
@@ -196,10 +192,16 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         return std::unique_ptr<ICommand>(std::make_unique<IoCNewThreadScopeCommand>(ioc, global));
     })->Execute();
 
+    // новый объект SleepState: каждая игра получает свой экземпляр через IoC
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NewSleepState", [](IoC&, const Arg& arg) {
+        if (arg.size() != 0) {throw std::invalid_argument("NewSleepState expects ()");}
+        return std::make_shared<SleepState>();
+    })->Execute();
+
     // фабрика команды регистрации SleepState: каждая игра выполняет ее в своем потоке и получает свой state
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SleepStateRegister", [](IoC& ioc, const Arg& arg) {
         if (arg.size() != 0) {throw std::invalid_argument("SleepStateRegister expects ()");}
-        std::shared_ptr<SleepState> state = std::make_shared<SleepState>();
+        std::shared_ptr<SleepState> state = ioc.resolve<std::shared_ptr<SleepState>>("NewSleepState");
         return std::unique_ptr<ICommand>(std::make_unique<IoCRegisterCommand>(ioc, "SleepState", [state](IoC&, const Arg&) {
             return state;
         }));

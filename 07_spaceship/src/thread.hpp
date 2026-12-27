@@ -275,7 +275,7 @@ public:
 };
 
 // команда создания игры: очередь игры сохраняется в стор по id,
-// в ней первыми стоят создание скоупа потока и регистрация SleepState, затем сон по кругу через RequeueCommand,
+// в ней первыми стоят создание скоупа потока, регистрация SleepState и стора игроков, затем сон по кругу через RequeueCommand,
 // затем поток запускается через главную очередь
 class CreateGameCommand: public ICommand {
     IoC&                                _ioc;
@@ -292,6 +292,8 @@ public:
         queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("IoCNewThreadScopeCommand"));
         // SleepState регистрируется в скоупе потока игры, поэтому у каждой игры свой state
         queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("SleepStateRegister"));
+        // стор игроков регистрируется в скоупе игры, поэтому игроки видны только своей игре
+        queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("PlayerStoreRegister"));
         std::shared_ptr<ICommand> sleep_command = _ioc.resolve<std::unique_ptr<ICommand>>("SleepCommand");
         queue->Push(_ioc.resolve<std::unique_ptr<ICommand>>("RequeueCommand", "GameQueue" + _id, sleep_command));
         // auto scope_command =  _ioc.resolve<std::unique_ptr<ICommand>>("IoCNewThreadScopeCommand")
