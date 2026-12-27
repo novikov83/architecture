@@ -42,6 +42,17 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
     std::shared_ptr<Store<UniversalItem>> item_store = ioc->resolve<std::shared_ptr<Store<UniversalItem>>>("Store.UniversalItem");
     RegisterStore<UniversalItem>(ioc, "UniversalItem", item_store);
 
+    // регистрация фабрики для создания Store<std::atomic_int> с номером последнего движения каждого корабля
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "Store.MoveToken", [](IoC& ioc, const Arg& arg){
+        if (arg.size() != 0) {throw std::invalid_argument("Store.MoveToken expects ()");}
+        return std::make_shared<Store<std::atomic_int>>();
+    })->Execute();
+    std::shared_ptr<Store<std::atomic_int>> token_store = ioc->resolve<std::shared_ptr<Store<std::atomic_int>>>("Store.MoveToken");
+    RegisterStore<std::atomic_int>(ioc, "MoveToken", token_store);
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveToken", [](IoC&, const Arg&) {
+        return std::make_shared<std::atomic_int>(0);
+    })->Execute();
+
     // регистрация фабрики для создания ThreadSafeQueue
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "ThreadSafeQueue", [](IoC& ioc, const Arg& arg){
         // if (arg.size() != 0) {throw std::invalid_argument("ThreadSafeQueue expects ()");}
@@ -160,9 +171,17 @@ void RegisterFactories(std::shared_ptr<IoC>& ioc)
         return std::unique_ptr<ICommand>(std::make_unique<StartMoveCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::string>(), arg[2].Get<Vector>()));
     })->Execute();
 
+    ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveCondition", [](IoC&, const Arg& arg) {
+        if (arg.size() != 2) {throw std::invalid_argument("MoveCondition expects (std::shared_ptr<std::atomic_int> token, int generation)");}
+        std::shared_ptr<std::atomic_int> token = arg[0].Get<std::shared_ptr<std::atomic_int>>();
+        int generation = arg[1].Get<int>();
+        return std::function<bool()>([token, generation] { return token->load() == generation; });
+    })->Execute();
+
     ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "RequeueCommand", [](IoC& ioc, const Arg& arg) {
-        if (arg.size() != 2) {throw std::invalid_argument("RequeueCommand expects (std::string queue_name, std::shared_ptr<ICommand> command)");}
-        return std::unique_ptr<ICommand>(std::make_unique<RequeueCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::shared_ptr<ICommand>>()));
+        if (arg.size() != 2 && arg.size() != 3) {throw std::invalid_argument("RequeueCommand expects (std::string queue_name, std::shared_ptr<ICommand> command, std::function<bool()> condition = {})");}
+        std::function<bool()> condition = arg.size() == 3 ? arg[2].Get<std::function<bool()>>() : std::function<bool()>{};
+        return std::unique_ptr<ICommand>(std::make_unique<RequeueCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::shared_ptr<ICommand>>(), condition));
     })->Execute();
 
     std::shared_ptr<int> next_ship_id = std::make_shared<int>(0);

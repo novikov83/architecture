@@ -2,6 +2,7 @@
 
 #include <message.pb.h>
 #include <thread.hpp>
+#include <requeue.hpp>
 #include <move.hpp>
 #include <has_velocity.hpp>
 #include <operation.hpp>
@@ -149,6 +150,7 @@ protected:
     std::shared_ptr<IoC>                    _ioc = std::make_shared<IoC>(_root_scope);
     std::shared_ptr<Store<ThreadSafeQueue>> _queue_store = std::make_shared<Store<ThreadSafeQueue>>();
     std::shared_ptr<Store<UniversalItem>>   _item_store = std::make_shared<Store<UniversalItem>>();
+    std::shared_ptr<Store<std::atomic_int>> _token_store = std::make_shared<Store<std::atomic_int>>();
     std::shared_ptr<UniversalItem>          _adapted_item;
     std::unique_ptr<RequestHandler>         _handler;
     std::promise<void>                      _finished;
@@ -193,6 +195,19 @@ protected:
         })->Execute();
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "InterpreterCommand", [](IoC& ioc, const Arg& arg) {
             return std::unique_ptr<ICommand>(std::make_unique<InterpreterCommand>(ioc, arg[0].Get<spaceship::proto::RequestMessage>()));
+        })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveToken", [](IoC&, const Arg&) {
+            return std::make_shared<std::atomic_int>(0);
+        })->Execute();
+        RegisterStore<std::atomic_int>(_ioc, "MoveToken", _token_store);
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveCondition", [](IoC&, const Arg& arg) {
+            std::shared_ptr<std::atomic_int> token = arg[0].Get<std::shared_ptr<std::atomic_int>>();
+            int generation = arg[1].Get<int>();
+            return std::function<bool()>([token, generation] { return token->load() == generation; });
+        })->Execute();
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "RequeueCommand", [](IoC& ioc, const Arg& arg) {
+            std::function<bool()> condition = arg.size() == 3 ? arg[2].Get<std::function<bool()>>() : std::function<bool()>{};
+            return std::unique_ptr<ICommand>(std::make_unique<RequeueCommand>(ioc, arg[0].Get<std::string>(), arg[1].Get<std::shared_ptr<ICommand>>(), condition));
         })->Execute();
 
         _handler = std::make_unique<RequestHandler>(*_ioc, _queue, _source);
@@ -246,13 +261,14 @@ TEST_F(RequestHandlerTest, BrokenMessageIsCommittedAndSkipped)
 }
 
 // интерпретатор кладется в главную очередь, там он создает StartMoveCommand и кладет ее в очередь игры;
-// StartMoveCommand в потоке игры кладет установку скорости и движение
+// StartMoveCommand в потоке игры кладет установку скорости и движение по кругу
 TEST_F(RequestHandlerTest, OperationCommandGoesToGameQueue)
 {
     auto game_queue = std::make_shared<ThreadSafeQueue>();
     _queue_store->Add("GameQueuegame-1", game_queue);
     auto item = std::make_shared<UniversalItem>();
     _item_store->Add("Ship1", item);
+    _token_store->Add("Ship1", std::make_shared<std::atomic_int>(0));
     _source->AddPayload(MovePayload("1", -7, 3));
     _handler->SoftStop();
 
@@ -275,6 +291,29 @@ TEST_F(RequestHandlerTest, OperationCommandGoesToGameQueue)
     game_queue->TryPop(0ms)->Execute();
     game_queue->TryPop(0ms)->Execute();
     EXPECT_EQ(_events, (std::vector<std::string>{"commit", "set velocity -7 3", "operation"}));
+}
+
+// новое движение того же корабля гасит предыдущий цикл: остается только цикл последнего движения
+TEST_F(RequestHandlerTest, NewMoveStopsPreviousMoveLoop)
+{
+    auto game_queue = std::make_shared<ThreadSafeQueue>();
+    _queue_store->Add("GameQueuegame-1", game_queue);
+    _item_store->Add("Ship1", std::make_shared<UniversalItem>());
+    _token_store->Add("Ship1", std::make_shared<std::atomic_int>(0));
+
+    StartMoveCommand(*_ioc, "game-1", "1", Vector(-7, 3)).Execute();
+    StartMoveCommand(*_ioc, "game-1", "1", Vector(-7, 3)).Execute();
+    ASSERT_EQ(game_queue->Size(), 4u);
+
+    for (int i = 0; i < 4; ++i) {
+        game_queue->TryPop(0ms)->Execute();
+    }
+    EXPECT_EQ(_events, (std::vector<std::string>{"set velocity -7 3", "set velocity -7 3", "operation"}));
+    ASSERT_EQ(game_queue->Size(), 1u);
+
+    game_queue->TryPop(0ms)->Execute();
+    EXPECT_EQ(_events.back(), "operation");
+    EXPECT_EQ(game_queue->Size(), 1u);
 }
 
 // move с нулевой скоростью: интерпретатор в главной очереди бросает исключение, команды не создаются

@@ -18,6 +18,7 @@ protected:
     });
     std::shared_ptr<IoC>                    _ioc = std::make_shared<IoC>(_root_scope);
     std::shared_ptr<Store<UniversalItem>>   _item_store = std::make_shared<Store<UniversalItem>>();
+    std::shared_ptr<Store<std::atomic_int>> _token_store = std::make_shared<Store<std::atomic_int>>();
 
     void SetUp() override {
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "SpaceShip", [](IoC&, const Arg& arg) {
@@ -31,6 +32,10 @@ protected:
             return std::unique_ptr<ICommand>(std::make_unique<SetLocationCommand>(arg[0].Get<std::shared_ptr<IHasLocation>>(), arg[1].Get<Point>()));
         })->Execute();
         RegisterStore<UniversalItem>(_ioc, "UniversalItem", _item_store);
+        _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "MoveToken", [](IoC&, const Arg&) {
+            return std::make_shared<std::atomic_int>(0);
+        })->Execute();
+        RegisterStore<std::atomic_int>(_ioc, "MoveToken", _token_store);
         auto next_ship_id = std::make_shared<int>(0);
         _ioc->resolve<std::shared_ptr<ICommand>>("IoC.Register", "NextShipId", [next_ship_id](IoC&, const Arg&) {
             return ++(*next_ship_id);
